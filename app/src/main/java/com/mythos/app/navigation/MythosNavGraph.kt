@@ -89,6 +89,7 @@ fun MythosNavGraph(
     val defaultLanguage by settingsRepository.defaultLanguageFlow.collectAsState(initial = "en")
     val restrictDomain by settingsRepository.restrictToProviderDomainFlow.collectAsState(initial = false)
     val providers by settingsRepository.providersFlow.collectAsState(initial = emptyList())
+    val plugins by settingsRepository.pluginsFlow.collectAsState(initial = emptyList())
     val watchlist by settingsRepository.watchlistFlow.collectAsState(initial = emptyList())
 
     var selectedMedia by remember { mutableStateOf<MediaItem?>(null) }
@@ -182,6 +183,7 @@ fun MythosNavGraph(
                     defaultLanguage = defaultLanguage,
                     restrictToProviderDomain = restrictDomain,
                     providers = providers,
+                    plugins = plugins,
                     onSaveApiKey = { key -> scope.launch { settingsRepository.setTmdbApiKey(key) } },
                     onSaveCineProServerUrl = { url ->
                         scope.launch { settingsRepository.setCineProServerUrl(url) }
@@ -203,6 +205,18 @@ fun MythosNavGraph(
                     },
                     onResetProviders = {
                         scope.launch { settingsRepository.resetDefaultProviders() }
+                    },
+                    onUpsertPlugin = { plugin ->
+                        scope.launch { settingsRepository.upsertPlugin(plugin) }
+                    },
+                    onDeletePlugin = { id ->
+                        scope.launch { settingsRepository.deletePlugin(id) }
+                    },
+                    onTogglePlugin = { id, enabled ->
+                        scope.launch { settingsRepository.togglePlugin(id, enabled) }
+                    },
+                    onResetPlugins = {
+                        scope.launch { settingsRepository.resetDefaultPlugins() }
                     }
                 )
             }
@@ -315,6 +329,7 @@ fun MythosNavGraph(
             defaultLanguage = defaultLanguage,
             cineProServerUrl = cineProServerUrl,
             providers = providers,
+            plugins = plugins,
             onDismiss = { selectedMedia = null },
             onToggleWatchlist = { media ->
                 scope.launch { settingsRepository.toggleWatchlist(media) }

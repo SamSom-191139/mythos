@@ -10,6 +10,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.mythos.app.BuildConfig
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.data.model.WebProvider
+import com.mythos.app.data.plugin.DefaultPlugins
+import com.mythos.app.data.plugin.MythosPlugin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val RESTRICT_TO_PROVIDER_DOMAIN = booleanPreferencesKey("restrict_to_provider_domain")
         val PROVIDERS_JSON = stringPreferencesKey("providers_json")
+        val PLUGINS_JSON = stringPreferencesKey("plugins_json")
         val WATCHLIST_JSON = stringPreferencesKey("watchlist_json")
     }
 
@@ -57,6 +60,16 @@ class SettingsRepository(private val context: Context) {
         } else {
             runCatching { json.decodeFromString<List<WebProvider>>(raw) }
                 .getOrElse { ProviderConfig.DEFAULT_PROVIDERS }
+        }
+    }
+
+    val pluginsFlow: Flow<List<MythosPlugin>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.PLUGINS_JSON]
+        if (raw.isNullOrBlank()) {
+            DefaultPlugins.ALL_DEFAULT_PLUGINS
+        } else {
+            runCatching { json.decodeFromString<List<MythosPlugin>>(raw) }
+                .getOrElse { DefaultPlugins.ALL_DEFAULT_PLUGINS }
         }
     }
 
@@ -139,6 +152,39 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun resetDefaultProviders() {
         saveProviders(ProviderConfig.DEFAULT_PROVIDERS)
+    }
+
+    suspend fun savePlugins(plugins: List<MythosPlugin>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PLUGINS_JSON] = json.encodeToString(plugins)
+        }
+    }
+
+    suspend fun upsertPlugin(plugin: MythosPlugin) {
+        val current = pluginsFlow.first().toMutableList()
+        val idx = current.indexOfFirst { it.id == plugin.id }
+        if (idx >= 0) {
+            current[idx] = plugin
+        } else {
+            current.add(0, plugin)
+        }
+        savePlugins(current)
+    }
+
+    suspend fun togglePlugin(pluginId: String, enabled: Boolean) {
+        val current = pluginsFlow.first().map {
+            if (it.id == pluginId) it.copy(enabled = enabled) else it
+        }
+        savePlugins(current)
+    }
+
+    suspend fun deletePlugin(pluginId: String) {
+        val current = pluginsFlow.first().filterNot { it.id == pluginId }
+        savePlugins(current)
+    }
+
+    suspend fun resetDefaultPlugins() {
+        savePlugins(DefaultPlugins.ALL_DEFAULT_PLUGINS)
     }
 
     suspend fun toggleWatchlist(item: MediaItem) {

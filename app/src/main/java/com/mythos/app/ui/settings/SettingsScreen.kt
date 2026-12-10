@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -57,6 +58,8 @@ import com.mythos.app.data.ProviderConfig
 import com.mythos.app.data.api.CineProApiService
 import com.mythos.app.data.model.ProviderCategory
 import com.mythos.app.data.model.WebProvider
+import com.mythos.app.data.plugin.JsPluginRunner
+import com.mythos.app.data.plugin.MythosPlugin
 import kotlinx.coroutines.launch
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.DeepObsidian
@@ -77,6 +80,7 @@ fun SettingsScreen(
     defaultLanguage: String,
     restrictToProviderDomain: Boolean,
     providers: List<WebProvider>,
+    plugins: List<MythosPlugin>,
     onSaveApiKey: (String) -> Unit,
     onSaveCineProServerUrl: (String) -> Unit,
     onSelectDefaultLanguage: (String) -> Unit,
@@ -85,16 +89,25 @@ fun SettingsScreen(
     onDeleteProvider: (String) -> Unit,
     onMoveProvider: (String, Int) -> Unit,
     onResetProviders: () -> Unit,
+    onUpsertPlugin: (MythosPlugin) -> Unit,
+    onTogglePlugin: (String, Boolean) -> Unit,
+    onDeletePlugin: (String) -> Unit,
+    onResetPlugins: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cineProApi = remember { CineProApiService() }
+    val pluginRunner = remember(context) { JsPluginRunner(context) }
     var apiKeyInput by remember(tmdbApiKey) { mutableStateOf(tmdbApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var apiKeySavedNotice by remember { mutableStateOf(false) }
     var cineProUrlInput by remember(cineProServerUrl) { mutableStateOf(cineProServerUrl) }
     var cineProStatus by remember { mutableStateOf<String?>(null) }
     var isTestingCinePro by remember { mutableStateOf(false) }
+    var pluginUrlInput by remember { mutableStateOf("") }
+    var pluginInstallStatus by remember { mutableStateOf<String?>(null) }
+    var isInstallingPlugin by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<WebProvider?>(null) }
     var isAddingNew by remember { mutableStateOf(false) }
 
@@ -361,6 +374,149 @@ fun SettingsScreen(
                             checkedTrackColor = ElectricViolet
                         )
                     )
+                }
+            }
+        }
+
+        // On-Device JS Plugins Section
+        item {
+            Surface(
+                color = DarkSlate,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "On-Device JS Plugins",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        IconButton(onClick = onResetPlugins) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = "Reset default plugins",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Runs directly on your phone's IP to fetch streams for ExoPlayer. Install custom .js plugins from any GitHub Raw URL.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = pluginUrlInput,
+                            onValueChange = {
+                                pluginUrlInput = it
+                                pluginInstallStatus = null
+                            },
+                            singleLine = true,
+                            label = { Text("Plugin .js URL") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ElectricViolet,
+                                unfocusedBorderColor = OutlineSubtle,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (pluginUrlInput.isBlank()) return@Button
+                                isInstallingPlugin = true
+                                pluginInstallStatus = "Installing..."
+                                scope.launch {
+                                    val result = pluginRunner.fetchPluginFromUrl(pluginUrlInput)
+                                    isInstallingPlugin = false
+                                    result.onSuccess { plugin ->
+                                        onUpsertPlugin(plugin)
+                                        pluginUrlInput = ""
+                                        pluginInstallStatus = "Installed ${plugin.name} v${plugin.version}"
+                                    }.onFailure { err ->
+                                        pluginInstallStatus = err.localizedMessage ?: "Install failed"
+                                    }
+                                }
+                            },
+                            enabled = !isInstallingPlugin && pluginUrlInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
+                        ) {
+                            Text("Install")
+                        }
+                    }
+                    if (!pluginInstallStatus.isNullOrBlank()) {
+                        Text(
+                            text = pluginInstallStatus.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SoftCyan
+                        )
+                    }
+
+                    plugins.forEach { plugin ->
+                        Surface(
+                            color = ElevatedSlate,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${plugin.name} (v${plugin.version})",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = if (plugin.sourceUrl.isNotBlank()) {
+                                            "${plugin.category.label} • Remote"
+                                        } else {
+                                            "${plugin.category.label} • Built-in"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SoftCyan
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = plugin.enabled,
+                                        onCheckedChange = { onTogglePlugin(plugin.id, it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = TextPrimary,
+                                            checkedTrackColor = ElectricViolet
+                                        )
+                                    )
+                                    IconButton(
+                                        onClick = { onDeletePlugin(plugin.id) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete plugin",
+                                            tint = ErrorRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

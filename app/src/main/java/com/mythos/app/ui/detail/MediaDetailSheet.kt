@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -65,6 +66,7 @@ import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.data.model.MediaType
 import com.mythos.app.data.model.WebProvider
+import com.mythos.app.data.plugin.MythosPlugin
 import kotlinx.coroutines.launch
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.DeepObsidian
@@ -83,16 +85,18 @@ fun MediaDetailSheet(
     defaultLanguage: String,
     cineProServerUrl: String,
     providers: List<WebProvider>,
+    plugins: List<MythosPlugin>,
     onDismiss: () -> Unit,
     onToggleWatchlist: (MediaItem) -> Unit,
     onLaunchProvider: (provider: WebProvider, url: String, selectedLanguage: String) -> Unit,
     onLaunchDirectStream: (url: String, label: String) -> Unit,
     onPlayWithAutoFetch: (candidates: List<StreamCandidate>, fallbackProvider: WebProvider?, fallbackUrl: String?, selectedLanguage: String) -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val cineProApi = remember { CineProApiService() }
-    val streamFetcher = remember { OnDeviceStreamFetcher(cineProApi) }
+    val streamFetcher = remember(context) { OnDeviceStreamFetcher(context, cineProApi) }
     var selectedLanguage by remember(item.id, defaultLanguage) {
         mutableStateOf(defaultLanguage)
     }
@@ -357,7 +361,8 @@ fun MediaDetailSheet(
                                 item = item,
                                 season = season,
                                 episode = episode,
-                                cineProServerUrl = cineProServerUrl
+                                cineProServerUrl = cineProServerUrl,
+                                plugins = plugins
                             )
                             isResolvingAutoPlay = false
                             val fallbackUrl = primaryProvider?.let {
