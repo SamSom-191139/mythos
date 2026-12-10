@@ -1,6 +1,7 @@
 package com.mythos.app.ui.player
 
 import android.annotation.SuppressLint
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -40,7 +41,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Resolves embed/iframe URLs into direct .m3u8/.mp4 streams invisibly in the
- * background using an offscreen 1dp WebView, without showing any website UI.
+ * background using an offscreen 1dp WebView, auto-clicking splash/play overlays
+ * and following dynamically injected player iframes.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -54,6 +56,7 @@ fun HiddenStreamResolver(
     var candidateIndex by remember(candidates) { mutableIntStateOf(0) }
     var resolved by remember(candidates) { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var followedIframeUrl by remember { mutableStateOf<String?>(null) }
 
     val currentCandidate = candidates.getOrNull(candidateIndex)
 
@@ -68,14 +71,14 @@ fun HiddenStreamResolver(
             onResolved(currentCandidate.url, currentCandidate.referer, currentCandidate.label)
             return@LaunchedEffect
         }
-        // Load candidate embed invisibly and wait up to 9s for .m3u8/.mp4
+        followedIframeUrl = null
         val headers = if (currentCandidate.referer.isNotBlank()) {
             mapOf("Referer" to currentCandidate.referer)
         } else {
             emptyMap()
         }
         webViewRef?.loadUrl(currentCandidate.url, headers)
-        delay(9000)
+        delay(12_000)
         if (!resolved) {
             if (candidateIndex + 1 < candidates.size) {
                 candidateIndex++
@@ -100,7 +103,6 @@ fun HiddenStreamResolver(
             .background(DeepObsidian),
         contentAlignment = Alignment.Center
     ) {
-        // 1dp hidden WebView for background JS stream resolution
         AndroidView(
             factory = { context ->
                 WebView(context).apply {
@@ -112,15 +114,37 @@ fun HiddenStreamResolver(
                         javaScriptCanOpenWindowsAutomatically = false
                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     }
+
+                    val jsBridge = object {
+                        @JavascriptInterface
+                        fun onIframeFound(iframeUrl: String) {
+                            if (!resolved && iframeUrl.startsWith("http") && iframeUrl != followedIframeUrl) {
+                                followedIframeUrl = iframeUrl
+                                post {
+                                    if (!resolved) {
+                                        val ref = currentCandidate?.url ?: ""
+                                        loadUrl(
+                                            iframeUrl,
+                                            if (ref.isNotBlank()) mapOf("Referer" to ref) else emptyMap()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    addJavascriptInterface(jsBridge, "MythosResolver")
+
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,
                             request: WebResourceRequest?
                         ): WebResourceResponse? {
-                            val reqUrl = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                            val reqUrl = request?.url?.toString()
+                                ?: return super.shouldInterceptRequest(view, request)
                             if (!resolved && isPlayableStreamUrl(reqUrl)) {
                                 val cand = candidates.getOrNull(candidateIndex)
                                 val ref = request.requestHeaders?.get("Referer")
+                                    ?: followedIframeUrl
                                     ?: cand?.referer
                                     ?: cand?.url
                                     ?: ""
@@ -139,18 +163,38 @@ fun HiddenStreamResolver(
                             view?.evaluateJavascript(
                                 """
                                 (function() {
-                                  var selectors = [
-                                    '#episode-servers li a',
-                                    '.vjs-big-play-button',
-                                    '.plyr__control--overlaid',
-                                    '[class*="play"]',
-                                    '[aria-label*="Play"]',
-                                    'video'
-                                  ];
-                                  for (var i = 0; i < selectors.length; i++) {
-                                    var el = document.querySelector(selectors[i]);
-                                    if (el && el.click) { el.click(); }
-                                  }
+                                  if (window.__mythosLoop) clearInterval(window.__mythosLoop);
+                                  var tries = 0;
+                                  window.__mythosLoop = setInterval(function() {
+                                    tries++;
+                                    if (tries > 10) { clearInterval(window.__mythosLoop); return; }
+                                    var selectors = [
+                                      '#watch-splash',
+                                      '#watch-splash button',
+                                      '#episode-servers li a',
+                                      '.vjs-big-play-button',
+                                      '.plyr__control--overlaid',
+                                      '.jw-icon-display',
+                                      '[class*="play"]',
+                                      '[aria-label*="Play"]',
+                                      'video'
+                                    ];
+                                    for (var i = 0; i < selectors.length; i++) {
+                                      var el = document.querySelector(selectors[i]);
+                                      if (el && el.click) { try { el.click(); } catch (e) {} }
+                                    }
+                                    var frames = document.querySelectorAll('iframe[src^="http"]');
+                                    for (var j = 0; j < frames.length; j++) {
+                                      var src = frames[j].src || '';
+                                      var low = src.toLowerCase();
+                                      if (low.indexOf('youtube') === -1 && low.indexOf('google') === -1 &&
+                                          low.indexOf('facebook') === -1 && low.indexOf('recaptcha') === -1 &&
+                                          low.indexOf('ads') === -1) {
+                                        MythosResolver.onIframeFound(src);
+                                        break;
+                                      }
+                                    }
+                                  }, 800);
                                 })();
                                 """.trimIndent(),
                                 null
