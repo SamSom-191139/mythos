@@ -109,8 +109,7 @@ fun NativePlayerScreen(
 
     val isHlsStream = remember(streamUrl) {
         val lower = streamUrl.lowercase()
-        !lower.substringBefore("?").endsWith(".mp4") &&
-            !lower.substringBefore("?").endsWith(".mkv")
+        lower.contains(".m3u8") || lower.contains("/playlist/")
     }
 
     fun buildMediaItem(subtitleConfig: MediaItem.SubtitleConfiguration? = null): MediaItem {
@@ -128,10 +127,15 @@ fun NativePlayerScreen(
         val headers = buildMap {
             put(
                 "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             )
             if (referer.isNotBlank()) {
                 put("Referer", referer)
+                runCatching { android.net.Uri.parse(referer) }.getOrNull()?.let { uri ->
+                    if (!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
+                        put("Origin", "${uri.scheme}://${uri.host}")
+                    }
+                }
             }
             if (!cookie.isNullOrBlank()) {
                 put("Cookie", cookie)
@@ -204,7 +208,8 @@ fun NativePlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playerError = error.localizedMessage ?: "Failed to play stream"
+                val rootCause = generateSequence<Throwable>(error) { it.cause }.lastOrNull()
+                playerError = "${error.errorCodeName}: ${rootCause?.localizedMessage ?: error.localizedMessage ?: "Playback failed"}"
             }
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {

@@ -103,6 +103,9 @@ fun MythosNavGraph(
 
     var selectedMedia by remember { mutableStateOf<MediaItem?>(null) }
     var activeMedia by remember { mutableStateOf<MediaItem?>(null) }
+    var activeStreamUrl by remember { mutableStateOf("") }
+    var activeStreamReferer by remember { mutableStateOf("") }
+    var activeStreamTitle by remember { mutableStateOf("") }
     var pendingCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
     var allSessionCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
     var pendingTitle by remember { mutableStateOf("") }
@@ -116,7 +119,7 @@ fun MythosNavGraph(
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute != null &&
         !currentRoute.startsWith("resolver") &&
-        !currentRoute.startsWith("player/")
+        currentRoute != "player"
 
     Scaffold(
         containerColor = DeepObsidian,
@@ -221,10 +224,10 @@ fun MythosNavGraph(
                     title = pendingTitle,
                     candidates = pendingCandidates,
                     onResolved = { streamUrl, referer, label ->
-                        val encUrl = Uri.encode(streamUrl)
-                        val encTitle = Uri.encode("$pendingTitle • $label")
-                        val encRef = Uri.encode(referer)
-                        navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
+                        activeStreamUrl = streamUrl
+                        activeStreamReferer = referer
+                        activeStreamTitle = "$pendingTitle • $label"
+                        navController.navigate("player") {
                             popUpTo("resolver") { inclusive = true }
                         }
                     },
@@ -233,22 +236,11 @@ fun MythosNavGraph(
                 )
             }
 
-            composable(
-                route = "player/{encodedUrl}?title={title}&referer={referer}",
-                arguments = listOf(
-                    navArgument("encodedUrl") { type = NavType.StringType },
-                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("referer") { type = NavType.StringType; defaultValue = "" }
-                )
-            ) { entry ->
-                val encodedUrl = entry.arguments?.getString("encodedUrl").orEmpty()
-                val title = entry.arguments?.getString("title").orEmpty()
-                val referer = entry.arguments?.getString("referer").orEmpty()
-
+            composable("player") {
                 NativePlayerScreen(
-                    streamUrl = Uri.decode(encodedUrl),
-                    title = Uri.decode(title),
-                    referer = Uri.decode(referer),
+                    streamUrl = activeStreamUrl,
+                    title = activeStreamTitle,
+                    referer = activeStreamReferer,
                     embeddedSubtitleUrl = pendingEmbeddedSubUrl,
                     tmdbId = pendingTmdbId,
                     mediaType = pendingMediaType,
@@ -260,17 +252,14 @@ fun MythosNavGraph(
                     onSelectCandidate = { cand ->
                         pendingEmbeddedSubUrl = cand.subtitleUrl
                         if (cand.isDirectStream) {
-                            val encUrl = Uri.encode(cand.url)
-                            val encTitle = Uri.encode("${activeMedia?.title ?: pendingTitle} • ${cand.label}")
-                            val encRef = Uri.encode(cand.referer)
-                            navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
-                                popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
-                            }
+                            activeStreamUrl = cand.url
+                            activeStreamReferer = cand.referer
+                            activeStreamTitle = "${activeMedia?.title ?: pendingTitle} • ${cand.label}"
                         } else {
                             pendingCandidates = listOf(cand)
                             pendingTitle = activeMedia?.title ?: pendingTitle
                             navController.navigate("resolver") {
-                                popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                                popUpTo("player") { inclusive = true }
                             }
                         }
                     },
@@ -291,17 +280,14 @@ fun MythosNavGraph(
                                 val first = nextCandidates.first()
                                 pendingEmbeddedSubUrl = first.subtitleUrl
                                 if (first.isDirectStream) {
-                                    val encUrl = Uri.encode(first.url)
-                                    val encTitle = Uri.encode("${currentMedia.title} S${pendingSeason}E$nextEp • ${first.label}")
-                                    val encRef = Uri.encode(first.referer)
-                                    navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
-                                        popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
-                                    }
+                                    activeStreamUrl = first.url
+                                    activeStreamReferer = first.referer
+                                    activeStreamTitle = "${currentMedia.title} S${pendingSeason}E$nextEp • ${first.label}"
                                 } else {
                                     pendingCandidates = nextCandidates
                                     pendingTitle = "${currentMedia.title} S${pendingSeason}E$nextEp"
                                     navController.navigate("resolver") {
-                                        popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                                        popUpTo("player") { inclusive = true }
                                     }
                                 }
                             }
@@ -335,10 +321,10 @@ fun MythosNavGraph(
                 pendingEmbeddedSubUrl = selected.subtitleUrl
                 val epLabel = if (item.mediaType == MediaType.TV) " S${season}E$episode" else ""
                 if (selected.isDirectStream) {
-                    val encUrl = Uri.encode(selected.url)
-                    val encTitle = Uri.encode("${item.title}$epLabel • ${selected.label}")
-                    val encRef = Uri.encode(selected.referer)
-                    navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef")
+                    activeStreamUrl = selected.url
+                    activeStreamReferer = selected.referer
+                    activeStreamTitle = "${item.title}$epLabel • ${selected.label}"
+                    navController.navigate("player")
                 } else {
                     pendingCandidates = listOf(selected) + allCandidates.filterNot { it.url == selected.url }
                     pendingTitle = "${item.title}$epLabel"
