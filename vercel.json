@@ -2,14 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "functions": {
-    "api/**/*.ts": {
+    "api/index.ts": {
       "includeFiles": "dist/providers/**"
     }
   },
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
-      "destination": "/api/$1"
+      "source": "/(.*)",
+      "destination": "/api?__omss_path=/$1"
     }
   ]
 }
