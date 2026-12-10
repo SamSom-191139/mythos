@@ -95,6 +95,7 @@ fun MythosNavGraph(
     val homeState by homeViewModel.homeState.collectAsState()
     val exploreState by homeViewModel.exploreState.collectAsState()
     val tmdbApiKey by settingsRepository.tmdbApiKeyFlow.collectAsState(initial = "")
+    val wyzieApiKey by settingsRepository.wyzieApiKeyFlow.collectAsState(initial = "")
     val defaultLanguage by settingsRepository.defaultLanguageFlow.collectAsState(initial = "en")
     val plugins by settingsRepository.pluginsFlow.collectAsState(initial = emptyList())
     val watchlist by settingsRepository.watchlistFlow.collectAsState(initial = emptyList())
@@ -186,9 +187,11 @@ fun MythosNavGraph(
             composable(BottomTab.Settings.route) {
                 SettingsScreen(
                     tmdbApiKey = tmdbApiKey,
+                    wyzieApiKey = wyzieApiKey,
                     defaultLanguage = defaultLanguage,
                     plugins = plugins,
                     onSaveApiKey = { key -> scope.launch { settingsRepository.setTmdbApiKey(key) } },
+                    onSaveWyzieApiKey = { key -> scope.launch { settingsRepository.setWyzieApiKey(key) } },
                     onSelectDefaultLanguage = { lang ->
                         scope.launch { settingsRepository.setDefaultLanguage(lang) }
                     },
@@ -249,6 +252,7 @@ fun MythosNavGraph(
                     season = pendingSeason,
                     episode = pendingEpisode,
                     tmdbApiKey = tmdbApiKey,
+                    wyzieApiKey = wyzieApiKey,
                     onBack = { navController.popBackStack() }
                 )
             }

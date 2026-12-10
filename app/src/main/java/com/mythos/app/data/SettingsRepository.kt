@@ -28,6 +28,7 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
+        val WYZIE_API_KEY = stringPreferencesKey("wyzie_api_key")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val PLUGINS_JSON = stringPreferencesKey("plugins_v6_json")
         val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v3")
@@ -36,6 +37,10 @@ class SettingsRepository(private val context: Context) {
 
     val tmdbApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.TMDB_API_KEY]?.takeIf { it.isNotBlank() } ?: BuildConfig.TMDB_API_KEY
+    }
+
+    val wyzieApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.WYZIE_API_KEY].orEmpty()
     }
 
     val defaultLanguageFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -72,6 +77,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setTmdbApiKey(apiKey: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.TMDB_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setWyzieApiKey(apiKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WYZIE_API_KEY] = apiKey.trim()
         }
     }
 

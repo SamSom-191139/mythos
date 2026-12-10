@@ -87,6 +87,7 @@ fun NativePlayerScreen(
     season: Int = 1,
     episode: Int = 1,
     tmdbApiKey: String = "",
+    wyzieApiKey: String = "",
     onBack: () -> Unit,
     onOpenInWebFallback: (() -> Unit)? = null
 ) {
@@ -143,7 +144,7 @@ fun NativePlayerScreen(
             }
     }
 
-    LaunchedEffect(tmdbId, season, episode, tmdbApiKey, embeddedSubtitleUrl) {
+    LaunchedEffect(tmdbId, season, episode, tmdbApiKey, wyzieApiKey, embeddedSubtitleUrl) {
         val list = mutableListOf<ArabicSubtitleOption>()
         if (embeddedSubtitleUrl.isNotBlank()) {
             list.add(
@@ -155,13 +156,14 @@ fun NativePlayerScreen(
                 )
             )
         }
-        if (tmdbId > 0 && tmdbApiKey.isNotBlank()) {
+        if (tmdbId > 0 && (tmdbApiKey.isNotBlank() || wyzieApiKey.isNotBlank())) {
             list += subtitleService.fetchArabicSubtitles(
                 tmdbId = tmdbId,
                 mediaType = mediaType,
                 season = season,
                 episode = episode,
-                tmdbApiKey = tmdbApiKey
+                tmdbApiKey = tmdbApiKey,
+                wyzieApiKey = wyzieApiKey
             )
         }
         subtitleOptions = list.distinctBy { it.url }
@@ -174,11 +176,13 @@ fun NativePlayerScreen(
             subtitleUrl = option.url,
             subtitleFps = option.fps,
             videoFps = videoFps,
-            offsetMs = subOffsetMs
+            offsetMs = subOffsetMs,
+            isVtt = option.isVtt
         ) ?: return@LaunchedEffect
 
+        val mime = if (option.isVtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
         val subConfig = MediaItem.SubtitleConfiguration.Builder(localUri)
-            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+            .setMimeType(mime)
             .setLanguage("ar")
             .setLabel("Arabic")
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)

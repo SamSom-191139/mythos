@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.mythos.app.data.model.MediaType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -19,7 +21,8 @@ data class ArabicSubtitleOption(
     val url: String,
     val label: String,
     val isWebRelease: Boolean,
-    val fps: Float = 0f
+    val fps: Float = 0f,
+    val isVtt: Boolean = false
 )
 
 @Serializable
@@ -42,9 +45,19 @@ private data class OpenSubtitleEntry(
     val fpsMilli: Int = 0
 )
 
+@Serializable
+private data class WyzieSubtitleEntry(
+    val id: String = "",
+    val url: String = "",
+    val display: String = "",
+    val format: String = "srt",
+    val release: String = ""
+)
+
 /**
- * Fetches Arabic (.srt) subtitles from OpenSubtitles v3, ranks WEB-DL/WEBRip releases
- * first (best sync for streaming HLS/MP4), and supports real-time SRT timestamp shifting.
+ * Fetches Arabic (.srt / .vtt) subtitles from Wyzie (when API key is configured)
+ * and OpenSubtitles v3, prioritizes WEB-DL/WEBRip releases, and supports
+ * automatic FPS scaling + manual timestamp offset.
  */
 class SubtitleService {
 
@@ -63,44 +76,77 @@ class SubtitleService {
         mediaType: MediaType,
         season: Int,
         episode: Int,
-        tmdbApiKey: String
-    ): List<ArabicSubtitleOption> = withContext(Dispatchers.IO) {
-        if (tmdbId <= 0 || tmdbApiKey.isBlank()) return@withContext emptyList()
+        tmdbApiKey: String,
+        wyzieApiKey: String = ""
+    ): List<ArabicSubtitleOption> = coroutineScope {
+        if (tmdbId <= 0) return@coroutineScope emptyList()
 
-        val typePath = if (mediaType == MediaType.TV) "tv" else "movie"
-        val extUrl = "https://api.themoviedb.org/3/$typePath/$tmdbId/external_ids?api_key=${tmdbApiKey.trim()}"
-        val extBody = httpGet(extUrl) ?: return@withContext emptyList()
-        val imdbId = runCatching { json.decodeFromString<TmdbExternalIds>(extBody).imdbId }
-            .getOrNull()
-            ?.takeIf { it.startsWith("tt") }
-            ?: return@withContext emptyList()
-
-        val subEndpoint = if (mediaType == MediaType.TV) {
-            "https://opensubtitles-v3.strem.io/subtitles/series/$imdbId:$season:$episode.json"
-        } else {
-            "https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId.json"
+        val wyzieDeferred = async(Dispatchers.IO) {
+            if (wyzieApiKey.isBlank()) return@async emptyList()
+            val url = if (mediaType == MediaType.TV) {
+                "https://sub.wyzie.ru/search?id=$tmdbId&season=$season&episode=$episode&language=ar&key=${wyzieApiKey.trim()}"
+            } else {
+                "https://sub.wyzie.ru/search?id=$tmdbId&language=ar&key=${wyzieApiKey.trim()}"
+            }
+            val body = httpGet(url) ?: return@async emptyList()
+            val entries = runCatching { json.decodeFromString<List<WyzieSubtitleEntry>>(body) }
+                .getOrDefault(emptyList())
+            entries.filter { it.url.startsWith("http") }.map { entry ->
+                val rawName = entry.release.ifBlank { entry.display }.ifBlank { "Wyzie Arabic" }
+                val lower = rawName.lowercase()
+                val isWeb = lower.contains("web") || lower.contains("nf") ||
+                    lower.contains("amzn") || lower.contains("dsnp")
+                ArabicSubtitleOption(
+                    id = "wyzie_${entry.id.ifBlank { entry.url }}",
+                    url = entry.url,
+                    label = "Wyzie • ${rawName.take(32)}",
+                    isWebRelease = isWeb,
+                    isVtt = entry.format.equals("vtt", ignoreCase = true) ||
+                        entry.url.lowercase().contains(".vtt")
+                )
+            }
         }
 
-        val subBody = httpGet(subEndpoint) ?: return@withContext emptyList()
-        val subs = runCatching { json.decodeFromString<OpenSubtitlesResponse>(subBody).subtitles }
-            .getOrDefault(emptyList())
+        val openSubsDeferred = async(Dispatchers.IO) {
+            if (tmdbApiKey.isBlank()) return@async emptyList()
+            val typePath = if (mediaType == MediaType.TV) "tv" else "movie"
+            val extUrl = "https://api.themoviedb.org/3/$typePath/$tmdbId/external_ids?api_key=${tmdbApiKey.trim()}"
+            val extBody = httpGet(extUrl) ?: return@async emptyList()
+            val imdbId = runCatching { json.decodeFromString<TmdbExternalIds>(extBody).imdbId }
+                .getOrNull()
+                ?.takeIf { it.startsWith("tt") }
+                ?: return@async emptyList()
 
-        subs.filter {
-            it.url.startsWith("http") &&
-                (it.lang.equals("ara", ignoreCase = true) || it.lang.equals("ar", ignoreCase = true))
-        }.map { entry ->
-            val rawName = entry.movieReleaseName.ifBlank { entry.subtitleFileName }.ifBlank { "Arabic" }
-            val lower = rawName.lowercase()
-            val isWeb = lower.contains("web") || lower.contains("nf") ||
-                lower.contains("amzn") || lower.contains("dsnp") || lower.contains("hmax")
-            ArabicSubtitleOption(
-                id = entry.id.ifBlank { entry.url },
-                url = entry.url,
-                label = rawName.take(40),
-                isWebRelease = isWeb,
-                fps = if (entry.fpsMilli > 0) entry.fpsMilli / 1000f else 0f
-            )
-        }.sortedByDescending { it.isWebRelease }
+            val subEndpoint = if (mediaType == MediaType.TV) {
+                "https://opensubtitles-v3.strem.io/subtitles/series/$imdbId:$season:$episode.json"
+            } else {
+                "https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId.json"
+            }
+
+            val subBody = httpGet(subEndpoint) ?: return@async emptyList()
+            val subs = runCatching { json.decodeFromString<OpenSubtitlesResponse>(subBody).subtitles }
+                .getOrDefault(emptyList())
+
+            subs.filter {
+                it.url.startsWith("http") &&
+                    (it.lang.equals("ara", ignoreCase = true) || it.lang.equals("ar", ignoreCase = true))
+            }.map { entry ->
+                val rawName = entry.movieReleaseName.ifBlank { entry.subtitleFileName }.ifBlank { "Arabic" }
+                val lower = rawName.lowercase()
+                val isWeb = lower.contains("web") || lower.contains("nf") ||
+                    lower.contains("amzn") || lower.contains("dsnp") || lower.contains("hmax")
+                ArabicSubtitleOption(
+                    id = entry.id.ifBlank { entry.url },
+                    url = entry.url,
+                    label = rawName.take(40),
+                    isWebRelease = isWeb,
+                    fps = if (entry.fpsMilli > 0) entry.fpsMilli / 1000f else 0f
+                )
+            }
+        }
+
+        val combined = wyzieDeferred.await() + openSubsDeferred.await()
+        combined.distinctBy { it.url }.sortedByDescending { it.isWebRelease }
     }
 
     suspend fun downloadAndSyncSrt(
@@ -108,27 +154,30 @@ class SubtitleService {
         subtitleUrl: String,
         subtitleFps: Float,
         videoFps: Float,
-        offsetMs: Long
+        offsetMs: Long,
+        isVtt: Boolean = false
     ): Uri? = withContext(Dispatchers.IO) {
-        val rawSrt = httpGet(subtitleUrl) ?: return@withContext null
+        val rawText = httpGet(subtitleUrl) ?: return@withContext null
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
             1.0
         }
         val synced = if (offsetMs == 0L && scale == 1.0) {
-            rawSrt
+            rawText
         } else {
-            transformSrtTimestamps(rawSrt, scale, offsetMs)
+            transformTimestamps(rawText, scale, offsetMs, isVtt)
         }
-        val outFile = File(context.cacheDir, "mythos_ar_sub_${offsetMs}_${(scale * 1000).toInt()}.srt")
+        val ext = if (isVtt) "vtt" else "srt"
+        val outFile = File(context.cacheDir, "mythos_ar_sub_${offsetMs}_${(scale * 1000).toInt()}.$ext")
         outFile.writeText(synced, Charsets.UTF_8)
         Uri.fromFile(outFile)
     }
 
-    private fun transformSrtTimestamps(srt: String, scale: Double, offsetMs: Long): String {
+    private fun transformTimestamps(text: String, scale: Double, offsetMs: Long, isVtt: Boolean): String {
         val tsRegex = Regex("""(\d{2}):(\d{2}):(\d{2})[,.](\d{3})""")
-        return tsRegex.replace(srt) { match ->
+        val sep = if (isVtt) '.' else ','
+        return tsRegex.replace(text) { match ->
             val h = match.groupValues[1].toLong()
             val m = match.groupValues[2].toLong()
             val s = match.groupValues[3].toLong()
@@ -139,7 +188,7 @@ class SubtitleService {
             val nm = (totalMs % 3_600_000L) / 60_000L
             val ns = (totalMs % 60_000L) / 1000L
             val nms = totalMs % 1000L
-            String.format(Locale.US, "%02d:%02d:%02d,%03d", nh, nm, ns, nms)
+            String.format(Locale.US, "%02d:%02d:%02d%c%03d", nh, nm, ns, sep, nms)
         }
     }
 

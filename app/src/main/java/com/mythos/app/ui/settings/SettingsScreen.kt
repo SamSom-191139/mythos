@@ -63,9 +63,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     tmdbApiKey: String,
+    wyzieApiKey: String,
     defaultLanguage: String,
     plugins: List<MythosPlugin>,
     onSaveApiKey: (String) -> Unit,
+    onSaveWyzieApiKey: (String) -> Unit,
     onSelectDefaultLanguage: (String) -> Unit,
     onUpsertPlugin: (MythosPlugin) -> Unit,
     onUpsertPlugins: (List<MythosPlugin>) -> Unit,
@@ -81,6 +83,8 @@ fun SettingsScreen(
     var apiKeyInput by remember(tmdbApiKey) { mutableStateOf(tmdbApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var apiKeySavedNotice by remember { mutableStateOf(false) }
+    var wyzieKeyInput by remember(wyzieApiKey) { mutableStateOf(wyzieApiKey) }
+    var wyzieSavedNotice by remember { mutableStateOf(false) }
     var pluginUrlInput by remember { mutableStateOf("") }
     var pluginInstallStatus by remember { mutableStateOf<String?>(null) }
     var isInstallingPlugin by remember { mutableStateOf(false) }
@@ -168,6 +172,71 @@ fun SettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
                         ) {
                             Text("Save Key")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Wyzie Arabic Subtitles API Key Section (Optional)
+        item {
+            Surface(
+                color = DarkSlate,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        text = "Wyzie Subtitles Key (Optional)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Adds Wyzie Arabic subtitles alongside OpenSubtitles v3. Claim a free key at sub.wyzie.io/redeem.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = wyzieKeyInput,
+                        onValueChange = {
+                            wyzieKeyInput = it
+                            wyzieSavedNotice = false
+                        },
+                        singleLine = true,
+                        label = { Text("Wyzie API Key") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricViolet,
+                            unfocusedBorderColor = OutlineSubtle,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (wyzieSavedNotice) {
+                            Text(
+                                text = "Wyzie Key saved",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SoftCyan
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.width(1.dp))
+                        }
+                        Button(
+                            onClick = {
+                                onSaveWyzieApiKey(wyzieKeyInput)
+                                wyzieSavedNotice = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
+                        ) {
+                            Text("Save Wyzie Key")
                         }
                     }
                 }
