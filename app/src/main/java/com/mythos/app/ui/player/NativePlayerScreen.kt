@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -99,7 +100,24 @@ fun NativePlayerScreen(
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
 
+    val isHlsStream = remember(streamUrl) {
+        val lower = streamUrl.lowercase()
+        !lower.substringBefore("?").endsWith(".mp4") &&
+            !lower.substringBefore("?").endsWith(".mkv")
+    }
+
+    fun buildMediaItem(subtitleConfig: MediaItem.SubtitleConfiguration? = null): MediaItem {
+        return MediaItem.Builder()
+            .setUri(streamUrl)
+            .apply {
+                if (isHlsStream) setMimeType(MimeTypes.APPLICATION_M3U8)
+                if (subtitleConfig != null) setSubtitleConfigurations(listOf(subtitleConfig))
+            }
+            .build()
+    }
+
     val exoPlayer = remember(streamUrl, referer) {
+        val cookie = runCatching { CookieManager.getInstance().getCookie(streamUrl) }.getOrNull()
         val headers = buildMap {
             put(
                 "User-Agent",
@@ -107,6 +125,9 @@ fun NativePlayerScreen(
             )
             if (referer.isNotBlank()) {
                 put("Referer", referer)
+            }
+            if (!cookie.isNullOrBlank()) {
+                put("Cookie", cookie)
             }
         }
         val okHttpFactory = OkHttpDataSource.Factory(OkHttpClient())
@@ -116,7 +137,7 @@ fun NativePlayerScreen(
             .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(streamUrl))
+                setMediaItem(buildMediaItem())
                 playWhenReady = true
                 prepare()
             }
@@ -153,11 +174,7 @@ fun NativePlayerScreen(
 
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val wasPlaying = exoPlayer.playWhenReady
-        val itemWithSubs = MediaItem.Builder()
-            .setUri(streamUrl)
-            .setSubtitleConfigurations(listOf(subConfig))
-            .build()
-        exoPlayer.setMediaItem(itemWithSubs, pos)
+        exoPlayer.setMediaItem(buildMediaItem(subConfig), pos)
         exoPlayer.playWhenReady = wasPlaying
         exoPlayer.prepare()
     }

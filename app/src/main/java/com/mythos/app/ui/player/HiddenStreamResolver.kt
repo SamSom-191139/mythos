@@ -211,6 +211,7 @@ private fun isPlayableStreamUrl(rawUrl: String): Boolean {
     }
     return cleanPath.endsWith(".m3u8") ||
         lower.contains(".m3u8") ||
+        Regex("""/playlist/\d+""").containsMatchIn(cleanPath) ||
         cleanPath.endsWith(".mp4") ||
         cleanPath.endsWith(".mkv")
 }

@@ -127,37 +127,20 @@ object DefaultPlugins {
 
     private val VIXSRC_JS = """
         // @id vixsrc
-        // @name VixSrc (Direct HLS)
-        // @version 1.1.0
+        // @name VixSrc
+        // @version 1.2.0
         // @category ALL
 
         async function getStreams(media) {
           var base = "https://vixsrc.to";
-          var apiUrl = media.type === "TV"
-            ? base + "/api/tv/" + media.tmdbId + "/" + media.season + "/" + media.episode
-            : base + "/api/movie/" + media.tmdbId;
-          var apiRaw = MythosBridge.httpGet(apiUrl, base);
-          if (!apiRaw) return [];
-
-          var apiJson = null;
-          try { apiJson = JSON.parse(apiRaw); } catch (e) {}
-          if (!apiJson || !apiJson.src) return [];
-
-          var html = MythosBridge.httpGet(base + apiJson.src, base);
-          if (!html) return [];
-
-          var token = (html.match(/token["']\s*:\s*["']([^"']+)/) || [])[1];
-          var expires = (html.match(/expires["']\s*:\s*["']([^"']+)/) || [])[1];
-          var playlist = (html.match(/url\s*:\s*["']([^"']+)/) || [])[1];
-          if (!token || !expires || !playlist) return [];
-
-          var sep = playlist.indexOf("?") !== -1 ? "&" : "?";
-          var masterUrl = playlist + sep + "token=" + token + "&expires=" + expires + "&h=1";
+          var pageUrl = media.type === "TV"
+            ? base + "/tv/" + media.tmdbId + "/" + media.season + "/" + media.episode
+            : base + "/movie/" + media.tmdbId;
           return [{
-            url: masterUrl,
-            label: "VixSrc HLS",
-            referer: base + apiJson.src,
-            isDirectStream: true
+            url: pageUrl,
+            label: "VixSrc",
+            referer: base + "/",
+            isDirectStream: false
           }];
         }
     """.trimIndent()
