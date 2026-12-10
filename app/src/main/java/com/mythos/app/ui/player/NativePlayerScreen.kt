@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,7 @@ fun NativePlayerScreen(
     var subtitleOptions by remember { mutableStateOf<List<ArabicSubtitleOption>>(emptyList()) }
     var selectedSubIndex by remember { mutableIntStateOf(0) }
     var subOffsetMs by remember { mutableLongStateOf(0L) }
+    var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(streamUrl, referer) {
@@ -132,11 +134,13 @@ fun NativePlayerScreen(
         }
     }
 
-    LaunchedEffect(subtitleOptions, selectedSubIndex, subOffsetMs) {
+    LaunchedEffect(subtitleOptions, selectedSubIndex, subOffsetMs, videoFps) {
         val option = subtitleOptions.getOrNull(selectedSubIndex) ?: return@LaunchedEffect
-        val localUri = subtitleService.downloadAndShiftSrt(
+        val localUri = subtitleService.downloadAndSyncSrt(
             context = context,
             subtitleUrl = option.url,
+            subtitleFps = option.fps,
+            videoFps = videoFps,
             offsetMs = subOffsetMs
         ) ?: return@LaunchedEffect
 
@@ -162,6 +166,13 @@ fun NativePlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playerError = error.localizedMessage ?: "Failed to play stream"
+            }
+
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                val detected = exoPlayer.videoFormat?.frameRate ?: 0f
+                if (detected > 1f && videoFps <= 1f) {
+                    videoFps = detected
+                }
             }
         }
         exoPlayer.addListener(listener)

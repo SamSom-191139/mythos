@@ -18,7 +18,8 @@ data class ArabicSubtitleOption(
     val id: String,
     val url: String,
     val label: String,
-    val isWebRelease: Boolean
+    val isWebRelease: Boolean,
+    val fps: Float = 0f
 )
 
 @Serializable
@@ -96,31 +97,44 @@ class SubtitleService {
                 id = entry.id.ifBlank { entry.url },
                 url = entry.url,
                 label = rawName.take(40),
-                isWebRelease = isWeb
+                isWebRelease = isWeb,
+                fps = if (entry.fpsMilli > 0) entry.fpsMilli / 1000f else 0f
             )
         }.sortedByDescending { it.isWebRelease }
     }
 
-    suspend fun downloadAndShiftSrt(
+    suspend fun downloadAndSyncSrt(
         context: Context,
         subtitleUrl: String,
+        subtitleFps: Float,
+        videoFps: Float,
         offsetMs: Long
     ): Uri? = withContext(Dispatchers.IO) {
         val rawSrt = httpGet(subtitleUrl) ?: return@withContext null
-        val shifted = if (offsetMs == 0L) rawSrt else shiftSrtTimestamps(rawSrt, offsetMs)
-        val outFile = File(context.cacheDir, "mythos_ar_sub_${offsetMs}.srt")
-        outFile.writeText(shifted, Charsets.UTF_8)
+        val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
+            (subtitleFps / videoFps).toDouble()
+        } else {
+            1.0
+        }
+        val synced = if (offsetMs == 0L && scale == 1.0) {
+            rawSrt
+        } else {
+            transformSrtTimestamps(rawSrt, scale, offsetMs)
+        }
+        val outFile = File(context.cacheDir, "mythos_ar_sub_${offsetMs}_${(scale * 1000).toInt()}.srt")
+        outFile.writeText(synced, Charsets.UTF_8)
         Uri.fromFile(outFile)
     }
 
-    private fun shiftSrtTimestamps(srt: String, offsetMs: Long): String {
+    private fun transformSrtTimestamps(srt: String, scale: Double, offsetMs: Long): String {
         val tsRegex = Regex("""(\d{2}):(\d{2}):(\d{2})[,.](\d{3})""")
         return tsRegex.replace(srt) { match ->
             val h = match.groupValues[1].toLong()
             val m = match.groupValues[2].toLong()
             val s = match.groupValues[3].toLong()
             val ms = match.groupValues[4].toLong()
-            val totalMs = (((h * 3600L) + (m * 60L) + s) * 1000L + ms + offsetMs).coerceAtLeast(0L)
+            val rawMs = ((h * 3600L) + (m * 60L) + s) * 1000L + ms
+            val totalMs = ((rawMs * scale).toLong() + offsetMs).coerceAtLeast(0L)
             val nh = totalMs / 3_600_000L
             val nm = (totalMs % 3_600_000L) / 60_000L
             val ns = (totalMs % 60_000L) / 1000L
