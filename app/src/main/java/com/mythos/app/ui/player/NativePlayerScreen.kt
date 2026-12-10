@@ -2,13 +2,13 @@ package com.mythos.app.ui.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import android.net.Uri
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,8 +60,10 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.mythos.app.data.api.ArabicSubtitleOption
 import com.mythos.app.data.api.SubtitleService
 import com.mythos.app.data.model.MediaType
+import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.ElectricViolet
 import com.mythos.app.ui.theme.SoftCyan
 import com.mythos.app.ui.theme.TextPrimary
@@ -65,8 +71,8 @@ import com.mythos.app.ui.theme.TextSecondary
 import okhttp3.OkHttpClient
 
 /**
- * Fullscreen native ExoPlayer screen for playing resolved HLS (.m3u8) and MP4 streams
- * directly inside Mythos with automatic Arabic (.srt) subtitles from OpenSubtitles v3.
+ * Fullscreen native ExoPlayer screen with automatic Arabic (.srt) subtitles,
+ * WEB-DL release prioritization, subtitle track switcher, and real-time -0.5s/+0.5s sync.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -86,7 +92,10 @@ fun NativePlayerScreen(
     val activity = context as? Activity
     val subtitleService = remember { SubtitleService() }
     var playerError by remember { mutableStateOf<String?>(null) }
-    var arabicSubLoaded by remember { mutableStateOf(false) }
+    var subtitleOptions by remember { mutableStateOf<List<ArabicSubtitleOption>>(emptyList()) }
+    var selectedSubIndex by remember { mutableIntStateOf(0) }
+    var subOffsetMs by remember { mutableLongStateOf(0L) }
+    var showSubMenu by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(streamUrl, referer) {
         val headers = buildMap {
@@ -111,34 +120,42 @@ fun NativePlayerScreen(
             }
     }
 
-    LaunchedEffect(streamUrl, tmdbId, season, episode, tmdbApiKey) {
+    LaunchedEffect(tmdbId, season, episode, tmdbApiKey) {
         if (tmdbId > 0 && tmdbApiKey.isNotBlank()) {
-            val subUrl = subtitleService.fetchArabicSubtitleUrl(
+            subtitleOptions = subtitleService.fetchArabicSubtitles(
                 tmdbId = tmdbId,
                 mediaType = mediaType,
                 season = season,
                 episode = episode,
                 tmdbApiKey = tmdbApiKey
             )
-            if (!subUrl.isNullOrBlank()) {
-                val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setMimeType(MimeTypes.APPLICATION_SUBRIP)
-                    .setLanguage("ar")
-                    .setLabel("Arabic")
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build()
-                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val wasPlaying = exoPlayer.playWhenReady
-                val itemWithSubs = MediaItem.Builder()
-                    .setUri(streamUrl)
-                    .setSubtitleConfigurations(listOf(subConfig))
-                    .build()
-                exoPlayer.setMediaItem(itemWithSubs, pos)
-                exoPlayer.playWhenReady = wasPlaying
-                exoPlayer.prepare()
-                arabicSubLoaded = true
-            }
         }
+    }
+
+    LaunchedEffect(subtitleOptions, selectedSubIndex, subOffsetMs) {
+        val option = subtitleOptions.getOrNull(selectedSubIndex) ?: return@LaunchedEffect
+        val localUri = subtitleService.downloadAndShiftSrt(
+            context = context,
+            subtitleUrl = option.url,
+            offsetMs = subOffsetMs
+        ) ?: return@LaunchedEffect
+
+        val subConfig = MediaItem.SubtitleConfiguration.Builder(localUri)
+            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+            .setLanguage("ar")
+            .setLabel("Arabic")
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = exoPlayer.playWhenReady
+        val itemWithSubs = MediaItem.Builder()
+            .setUri(streamUrl)
+            .setSubtitleConfigurations(listOf(subConfig))
+            .build()
+        exoPlayer.setMediaItem(itemWithSubs, pos)
+        exoPlayer.playWhenReady = wasPlaying
+        exoPlayer.prepare()
     }
 
     DisposableEffect(exoPlayer) {
@@ -198,13 +215,13 @@ fun NativePlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top overlay bar with Back button, Title, and Arabic Subtitle badge
+        // Top overlay bar with Back button, Title, and Arabic Subtitle Sync Controls
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = 0.5f))
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             Row(
@@ -228,18 +245,76 @@ fun NativePlayerScreen(
                 )
             }
 
-            if (arabicSubLoaded) {
-                Surface(
-                    color = SoftCyan.copy(alpha = 0.22f),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.padding(end = 8.dp)
+            if (subtitleOptions.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(end = 6.dp)
                 ) {
-                    Text(
-                        text = "AR Sub",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SoftCyan,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        color = DarkSlate.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { subOffsetMs -= 500L }
+                    ) {
+                        Text(
+                            text = "-0.5s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    Box {
+                        val offsetSec = subOffsetMs / 1000.0
+                        val offsetText = if (subOffsetMs == 0L) "" else " (${if (offsetSec > 0) "+" else ""}${offsetSec}s)"
+                        Surface(
+                            color = SoftCyan.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable { showSubMenu = true }
+                        ) {
+                            Text(
+                                text = "AR #${selectedSubIndex + 1}$offsetText",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SoftCyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showSubMenu,
+                            onDismissRequest = { showSubMenu = false },
+                            modifier = Modifier.background(DarkSlate)
+                        ) {
+                            subtitleOptions.take(8).forEachIndexed { idx, opt ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${idx + 1}. ${opt.label}",
+                                            color = if (idx == selectedSubIndex) SoftCyan else TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showSubMenu = false
+                                        selectedSubIndex = idx
+                                        subOffsetMs = 0L
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = DarkSlate.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { subOffsetMs += 500L }
+                    ) {
+                        Text(
+                            text = "+0.5s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
         }
