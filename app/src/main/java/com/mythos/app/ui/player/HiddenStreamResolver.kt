@@ -134,6 +134,29 @@ fun HiddenStreamResolver(
                             return super.shouldInterceptRequest(view, request)
                         }
 
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            view?.evaluateJavascript(
+                                """
+                                (function() {
+                                  var selectors = [
+                                    '#episode-servers li a',
+                                    '.vjs-big-play-button',
+                                    '.plyr__control--overlaid',
+                                    '[class*="play"]',
+                                    '[aria-label*="Play"]',
+                                    'video'
+                                  ];
+                                  for (var i = 0; i < selectors.length; i++) {
+                                    var el = document.querySelector(selectors[i]);
+                                    if (el && el.click) { el.click(); }
+                                  }
+                                })();
+                                """.trimIndent(),
+                                null
+                            )
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?
