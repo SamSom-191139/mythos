@@ -1,6 +1,6 @@
 {
   "name": "Mythos Arabic & Global Plugins",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "scrapers": [
     {
       "id": "witanime",
@@ -28,6 +28,27 @@
       "name": "FaselHD",
       "version": "1.0.0",
       "filename": "providers/faselhd.js",
+      "enabled": true
+    },
+    {
+      "id": "egydead",
+      "name": "EgyDead",
+      "version": "1.0.0",
+      "filename": "providers/egydead.js",
+      "enabled": true
+    },
+    {
+      "id": "fmovie",
+      "name": "FMovies (4K)",
+      "version": "1.0.0",
+      "filename": "providers/fmovie.js",
+      "enabled": true
+    },
+    {
+      "id": "cineby",
+      "name": "Cineby",
+      "version": "1.0.0",
+      "filename": "providers/cineby.js",
       "enabled": true
     },
     {
