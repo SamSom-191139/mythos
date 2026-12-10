@@ -73,6 +73,15 @@ async function getServer(): Promise<OMSSServer> {
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
     try {
+        if (req.url) {
+            const parsed = new URL(req.url, 'http://localhost');
+            const originalPath = parsed.searchParams.get('__path');
+            if (originalPath) {
+                parsed.searchParams.delete('__path');
+                const qs = parsed.searchParams.toString();
+                req.url = originalPath + (qs ? `?${qs}` : '');
+            }
+        }
         const server = await getServer();
         server.getInstance().server.emit('request', req, res);
     } catch (err) {
