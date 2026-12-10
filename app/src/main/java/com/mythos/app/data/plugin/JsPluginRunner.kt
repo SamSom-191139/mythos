@@ -364,7 +364,7 @@ class JsPluginRunner(private val context: Context) {
                 }
             }
 
-            val rawJson = withTimeoutOrNull(14_000L) { deferred.await() } ?: "[]"
+            val rawJson = withTimeoutOrNull(25_000L) { deferred.await() } ?: "[]"
             val parsed = runCatching { json.decodeFromString<List<JsStreamItem>>(rawJson) }
                 .getOrDefault(emptyList())
             return parsed.filter { it.url.startsWith("http") }.map { entry ->

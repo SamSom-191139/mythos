@@ -2,6 +2,7 @@ package com.mythos.app.data.extractor
 
 import android.content.Context
 import com.mythos.app.data.model.MediaItem
+import com.mythos.app.data.model.MediaType
 import com.mythos.app.data.model.ProviderCategory
 import com.mythos.app.data.plugin.JsPluginRunner
 import com.mythos.app.data.plugin.MythosPlugin
@@ -10,6 +11,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 
 data class StreamCandidate(
     val url: String,
@@ -21,11 +28,21 @@ data class StreamCandidate(
 
 /**
  * Fetches stream sources directly from the user's device (residential/mobile IP)
- * by running enabled [MythosPlugin] JS plugins in parallel.
+ * using fast native Kotlin extractors (Akwam, VixSrc, Anime4Up, WitAnime) plus
+ * any enabled custom JS plugins.
  */
 class OnDeviceStreamFetcher(context: Context) {
 
     private val jsRunner = JsPluginRunner(context.applicationContext)
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val ua =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
     suspend fun fetchCandidates(
         item: MediaItem,
@@ -33,19 +50,216 @@ class OnDeviceStreamFetcher(context: Context) {
         episode: Int,
         plugins: List<MythosPlugin>
     ): List<StreamCandidate> = coroutineScope {
-        val targetCat = if (item.isAnime) ProviderCategory.ANIME else ProviderCategory.MOVIES_TV
-        val matchingPlugins = plugins
-            .filter { it.enabled && (it.category == targetCat || it.category == ProviderCategory.ALL) }
-            .sortedBy { it.category != targetCat }
+        val enabledIds = plugins.filter { it.enabled }.map { it.id.lowercase() }.toSet()
 
-        val results = matchingPlugins.map { plugin ->
-            async {
-                jsRunner.runPlugin(plugin, item, season, episode)
+        val nativeTasks = buildList {
+            if ("akwam" in enabledIds || enabledIds.isEmpty()) {
+                add(async(Dispatchers.IO) { fetchFromAkwamNative(item, episode) })
             }
-        }.awaitAll()
-
-        withContext(Dispatchers.Default) {
-            results.flatten().distinctBy { it.url }
+            if ("vixsrc" in enabledIds || "cineby" in enabledIds || enabledIds.isEmpty()) {
+                add(async(Dispatchers.IO) { fetchFromVixSrcNative(item, season, episode) })
+            }
+            if (item.isAnime && ("anime4up" in enabledIds || enabledIds.isEmpty())) {
+                add(async(Dispatchers.IO) { fetchFromAnime4UpNative(item, episode) })
+            }
+            if (item.isAnime && ("witanime" in enabledIds || enabledIds.isEmpty())) {
+                add(async(Dispatchers.IO) { fetchFromWitAnimeNative(item, episode) })
+            }
         }
+
+        // Also run any user-installed custom JS plugins (not already handled natively above)
+        val nativeHandledIds = setOf("akwam", "vixsrc", "cineby", "anime4up", "witanime")
+        val targetCat = if (item.isAnime) ProviderCategory.ANIME else ProviderCategory.MOVIES_TV
+        val customPlugins = plugins.filter {
+            it.enabled &&
+                it.id.lowercase() !in nativeHandledIds &&
+                (it.category == targetCat || it.category == ProviderCategory.ALL)
+        }
+        val pluginTasks = customPlugins.map { plugin ->
+            async { jsRunner.runPlugin(plugin, item, season, episode) }
+        }
+
+        val allResults = (nativeTasks.awaitAll() + pluginTasks.awaitAll())
+            .flatten()
+            .distinctBy { it.url }
+
+        // Put direct streams first
+        withContext(Dispatchers.Default) {
+            allResults.sortedByDescending { it.isDirectStream }
+        }
+    }
+
+    private fun fetchFromAkwamNative(item: MediaItem, episode: Int): List<StreamCandidate> {
+        val base = "https://akwam.ss"
+        val cleanTitle = item.title.replace(Regex("[:\\-–—]"), " ").replace(Regex("\\s+"), " ").trim()
+        val section = if (item.mediaType == MediaType.TV) "series" else "movie"
+        val encoded = URLEncoder.encode(cleanTitle, StandardCharsets.UTF_8.toString())
+        val searchHtml = httpGet("$base/search?q=$encoded&section=$section", "$base/") ?: return emptyList()
+
+        val entryRegex = Regex(
+            """<h3[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>\s*<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)</a>""",
+            RegexOption.IGNORE_CASE
+        )
+        val qWords = cleanTitle.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
+        var bestHref: String? = null
+        var bestScore = -1
+
+        entryRegex.findAll(searchHtml).forEach { m ->
+            val href = m.groupValues[1]
+            if (item.mediaType == MediaType.MOVIE && !href.contains("/movie/")) return@forEach
+            if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
+            val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href).lowercase()
+            var score = if (hay.contains(cleanTitle.lowercase())) 100 else 0
+            qWords.forEach { w -> if (hay.contains(w)) score += 10 }
+            if (score > bestScore) {
+                bestScore = score
+                bestHref = href
+            }
+        }
+
+        val itemUrl = bestHref ?: return emptyList()
+        var pageHtml = httpGet(itemUrl, "$base/") ?: return emptyList()
+
+        if (item.mediaType == MediaType.TV && pageHtml.contains("/episode/")) {
+            val epRegex = Regex("""<a[^>]*href=["'](https?://[^"']*\/episode\/[^"']+)["'][^>]*>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE)
+            val epMatches = epRegex.findAll(pageHtml).toList()
+            val chosenEp = epMatches.firstOrNull { m ->
+                val epTitle = m.groupValues[2].replace(Regex("<[^>]+>"), "").trim()
+                val num = Regex("""(?:الحلقة|حلقة|Episode)\s*:?\s*(\d+)""", RegexOption.IGNORE_CASE)
+                    .find(epTitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: Regex("""-(\d+)$""").find(m.groupValues[1])?.groupValues?.getOrNull(1)?.toIntOrNull()
+                num == episode
+            } ?: epMatches.firstOrNull()
+
+            if (chosenEp != null) {
+                httpGet(chosenEp.groupValues[1], itemUrl)?.let { pageHtml = it }
+            }
+        }
+
+        val watchUrls = Regex("""href=["'](https?://[^"']*\/watch\/\d+\/[^"']+)["']""", RegexOption.IGNORE_CASE)
+            .findAll(pageHtml)
+            .map { it.groupValues[1] }
+            .distinct()
+            .take(3)
+            .toList()
+
+        val out = mutableListOf<StreamCandidate>()
+        for (wUrl in watchUrls) {
+            val wHtml = httpGet(wUrl, itemUrl) ?: continue
+            Regex("""<source[^>]*src=["']([^"']+)["'][^>]*>""", RegexOption.IGNORE_CASE)
+                .findAll(wHtml)
+                .forEach { sm ->
+                    val tag = sm.value
+                    val mediaUrl = sm.groupValues[1].trim()
+                    if (mediaUrl.startsWith("http")) {
+                        val size = Regex("""size=["']?(\d+)["']?""", RegexOption.IGNORE_CASE)
+                            .find(tag)?.groupValues?.getOrNull(1)
+                        val q = if (size != null) "${size}p" else "HD"
+                        out.add(
+                            StreamCandidate(
+                                url = mediaUrl,
+                                label = "Akwam • $q",
+                                referer = wUrl,
+                                isDirectStream = true
+                            )
+                        )
+                    }
+                }
+        }
+        return out
+    }
+
+    private fun fetchFromVixSrcNative(item: MediaItem, season: Int, episode: Int): List<StreamCandidate> {
+        val base = "https://vixsrc.to"
+        val apiUrl = if (item.mediaType == MediaType.TV) {
+            "$base/api/tv/${item.id}/$season/$episode"
+        } else {
+            "$base/api/movie/${item.id}"
+        }
+        val apiRaw = httpGet(apiUrl, "$base/", origin = base) ?: return emptyList()
+        val src = runCatching { JSONObject(apiRaw).optString("src") }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return emptyList()
+
+        val html = httpGet("$base$src", "$base/", origin = base) ?: return emptyList()
+        val token = Regex("""token["']\s*:\s*["']([^"']+)""").find(html)?.groupValues?.getOrNull(1)
+        val expires = Regex("""expires["']\s*:\s*["']([^"']+)""").find(html)?.groupValues?.getOrNull(1)
+        val playlist = Regex("""url\s*:\s*["']([^"']+)""").find(html)?.groupValues?.getOrNull(1)
+        if (token.isNullOrBlank() || expires.isNullOrBlank() || playlist.isNullOrBlank()) return emptyList()
+
+        val sep = if (playlist.contains("?")) "&" else "?"
+        val masterUrl = "$playlist${sep}token=$token&expires=$expires&h=1"
+        return listOf(
+            StreamCandidate(
+                url = masterUrl,
+                label = "VixSrc • HLS",
+                referer = "$base/",
+                isDirectStream = true
+            )
+        )
+    }
+
+    private fun fetchFromAnime4UpNative(item: MediaItem, episode: Int): List<StreamCandidate> {
+        val base = "https://animee4up.com"
+        val encoded = URLEncoder.encode(item.title.trim(), StandardCharsets.UTF_8.toString())
+        val searchHtml = httpGet("$base/?s=$encoded", "$base/") ?: return emptyList()
+        val animeUrl = Regex("""href=["'](https?://animee4up\.com/anime/[^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(searchHtml)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val animeHtml = httpGet(animeUrl, "$base/") ?: return emptyList()
+        val epRegex = Regex(
+            """href=["'](https?://animee4up\.com/episode/[^"']*(?:episode-|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-|\u0627\u0644\u062d\u0644\u0642\u0629-)$episode(?:[^0-9"']|$)[^"']*)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        val targetUrl = epRegex.find(animeHtml)?.groupValues?.getOrNull(1)
+            ?: Regex("""href=["'](https?://animee4up\.com/episode/[^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(animeHtml)?.groupValues?.getOrNull(1)
+            ?: animeUrl
+        return listOf(
+            StreamCandidate(
+                url = targetUrl,
+                label = "Anime4Up",
+                referer = animeUrl,
+                isDirectStream = false
+            )
+        )
+    }
+
+    private fun fetchFromWitAnimeNative(item: MediaItem, episode: Int): List<StreamCandidate> {
+        val base = "https://witanime.site"
+        val encoded = URLEncoder.encode(item.title.trim(), StandardCharsets.UTF_8.toString())
+        val searchHtml = httpGet("$base/?s=$encoded", "$base/") ?: return emptyList()
+        val animeUrl = Regex("""href=["'](https?://witanime\.site/anime/[^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(searchHtml)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val animeHtml = httpGet(animeUrl, "$base/") ?: return emptyList()
+        val epRegex = Regex(
+            """href=["'](https?://witanime\.site/episode/[^"']*(?:episode-|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-|\u0627\u0644\u062d\u0644\u0642\u0629-)$episode(?:[^0-9"']|$)[^"']*)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        val targetUrl = epRegex.find(animeHtml)?.groupValues?.getOrNull(1)
+            ?: Regex("""href=["'](https?://witanime\.site/episode/[^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(animeHtml)?.groupValues?.getOrNull(1)
+            ?: animeUrl
+        return listOf(
+            StreamCandidate(
+                url = targetUrl,
+                label = "WitAnime",
+                referer = animeUrl,
+                isDirectStream = false
+            )
+        )
+    }
+
+    private fun httpGet(url: String, referer: String, origin: String = ""): String? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", ua)
+                .header("Referer", referer)
+                .apply { if (origin.isNotBlank()) header("Origin", origin) }
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        }.getOrNull()
     }
 }
