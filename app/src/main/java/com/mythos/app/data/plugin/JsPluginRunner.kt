@@ -121,18 +121,25 @@ class JsPluginRunner(private val context: Context) {
                                     }
                                     val script = httpGetString(scriptUrl) ?: return@async null
                                     val idLower = entry.id.lowercase()
-                                    val isAnime = idLower.contains("anime") ||
-                                        idLower.contains("anim3rb") ||
-                                        idLower.contains("toon")
+                                    val headerCat = Regex("""//\s*@category\s+(\w+)""", RegexOption.IGNORE_CASE)
+                                        .find(script)?.groupValues?.getOrNull(1)?.uppercase()
+                                    val category = ProviderCategory.entries.firstOrNull { it.name == headerCat }
+                                        ?: if (idLower.contains("anime") || idLower.contains("anim3rb") || idLower.contains("toon")) {
+                                            ProviderCategory.ANIME
+                                        } else {
+                                            ProviderCategory.MOVIES_TV
+                                        }
+                                    val isNuvioScript = script.contains("module.exports") &&
+                                        !Regex("""function\s+getStreams\s*\(\s*media\s*\)""").containsMatchIn(script)
                                     MythosPlugin(
                                         id = "nuvio_${entry.id}",
                                         name = entry.name.ifBlank { entry.id },
                                         version = entry.version,
-                                        category = if (isAnime) ProviderCategory.ANIME else ProviderCategory.MOVIES_TV,
+                                        category = category,
                                         sourceUrl = scriptUrl,
                                         script = script,
-                                        enabled = idLower in defaultEnabledNuvioIds,
-                                        isNuvio = true
+                                        enabled = idLower in defaultEnabledNuvioIds || !isNuvioScript,
+                                        isNuvio = isNuvioScript
                                     )
                                 }
                             }
@@ -332,7 +339,7 @@ class JsPluginRunner(private val context: Context) {
                   return;
                 }
                 var res;
-                if (${plugin.isNuvio} || fn.length >= 2) {
+                if (fn.length >= 2) {
                   res = await fn(${item.id}, "$mediaTypeNuvio", $season, $episode);
                 } else {
                   res = await fn($mediaJson);
