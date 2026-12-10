@@ -58,6 +58,7 @@ class OnDeviceStreamFetcher(context: Context) {
             }
             if ("vixsrc" in enabledIds || "cineby" in enabledIds || enabledIds.isEmpty()) {
                 add(async(Dispatchers.IO) { fetchFromVixSrcNative(item, season, episode) })
+                add(async(Dispatchers.IO) { buildEmbedFallbackCandidates(item, season, episode) })
             }
             if (item.isAnime && ("anime4up" in enabledIds || enabledIds.isEmpty())) {
                 add(async(Dispatchers.IO) { fetchFromAnime4UpNative(item, episode) })
@@ -286,6 +287,33 @@ class OnDeviceStreamFetcher(context: Context) {
                 url = targetUrl,
                 label = "WitAnime",
                 referer = animeUrl,
+                isDirectStream = false
+            )
+        )
+    }
+
+    private fun buildEmbedFallbackCandidates(item: MediaItem, season: Int, episode: Int): List<StreamCandidate> {
+        val isTv = item.mediaType == MediaType.TV
+        val vidNestUrl = if (isTv) "https://vidnest.fun/tv/${item.id}/$season/$episode" else "https://vidnest.fun/movie/${item.id}"
+        val vidSrcUrl = if (isTv) "https://vidsrc.sh/embed/tv/${item.id}/$season/$episode" else "https://vidsrc.sh/embed/movie/${item.id}"
+        val vidLinkUrl = if (isTv) "https://vidlink.pro/tv/${item.id}/$season/$episode" else "https://vidlink.pro/movie/${item.id}"
+        return listOf(
+            StreamCandidate(
+                url = vidNestUrl,
+                label = "Cineby / VidNest",
+                referer = "https://cineby.tech/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = vidSrcUrl,
+                label = "VidSrc",
+                referer = "https://vidsrc.to/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = vidLinkUrl,
+                label = "VidLink",
+                referer = "https://vidlink.pro/",
                 isDirectStream = false
             )
         )

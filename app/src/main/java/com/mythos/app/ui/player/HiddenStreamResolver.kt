@@ -288,18 +288,24 @@ fun HiddenStreamResolver(
 private fun isPlayableStreamUrl(rawUrl: String): Boolean {
     val lower = rawUrl.lowercase()
     if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+    val decoded = runCatching { java.net.URLDecoder.decode(lower, "UTF-8") }.getOrDefault(lower)
     val cleanPath = lower.substringBefore("?").substringBefore("#")
     if (cleanPath.endsWith(".ts") || cleanPath.endsWith(".vtt") ||
         cleanPath.endsWith(".srt") || cleanPath.endsWith(".js") ||
         cleanPath.endsWith(".css") || cleanPath.endsWith(".png") ||
-        cleanPath.endsWith(".jpg") || lower.contains("doubleclick") ||
-        lower.contains("googlesyndication")
+        cleanPath.endsWith(".jpg") || cleanPath.endsWith(".svg") ||
+        cleanPath.endsWith(".woff2") || lower.contains("doubleclick") ||
+        lower.contains("googlesyndication") || lower.contains("ad_beacon") ||
+        decoded.contains(".ts?") || decoded.endsWith(".ts") ||
+        decoded.contains(".vtt") || decoded.contains(".srt")
     ) {
         return false
     }
     return cleanPath.endsWith(".m3u8") ||
         lower.contains(".m3u8") ||
+        decoded.contains(".m3u8") ||
         Regex("""/playlist/\d+""").containsMatchIn(cleanPath) ||
         cleanPath.endsWith(".mp4") ||
+        decoded.contains(".mp4") ||
         cleanPath.endsWith(".mkv")
 }
