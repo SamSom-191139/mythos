@@ -68,6 +68,7 @@ fun SettingsScreen(
     onSaveApiKey: (String) -> Unit,
     onSelectDefaultLanguage: (String) -> Unit,
     onUpsertPlugin: (MythosPlugin) -> Unit,
+    onUpsertPlugins: (List<MythosPlugin>) -> Unit,
     onTogglePlugin: (String, Boolean) -> Unit,
     onDeletePlugin: (String) -> Unit,
     onResetPlugins: () -> Unit,
@@ -248,10 +249,35 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        text = "Runs directly on your phone's IP to fetch streams for ExoPlayer. Install custom .js plugins from any GitHub Raw URL.",
+                        text = "Runs directly on your phone's IP to fetch streams for ExoPlayer. Paste any .js plugin or Nuvio manifest.json repository URL.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                    Button(
+                        onClick = {
+                            isInstallingPlugin = true
+                            pluginInstallStatus = "Syncing SafaaSalam Arabic-Nuvio..."
+                            scope.launch {
+                                val result = pluginRunner.fetchPluginsFromUrl(MythosPlugin.SAFAA_SALAM_REPO_URL)
+                                isInstallingPlugin = false
+                                result.onSuccess { imported ->
+                                    onUpsertPlugins(imported)
+                                    val enabledCount = imported.count { it.enabled }
+                                    pluginInstallStatus = "Synced ${imported.size} SafaaSalam Arabic providers ($enabledCount enabled)"
+                                }.onFailure { err ->
+                                    pluginInstallStatus = err.localizedMessage ?: "Sync failed"
+                                }
+                            }
+                        },
+                        enabled = !isInstallingPlugin,
+                        colors = ButtonDefaults.buttonColors(containerColor = SoftCyan.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Sync SafaaSalam Arabic-Nuvio (58 Providers)",
+                            color = SoftCyan
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -264,7 +290,7 @@ fun SettingsScreen(
                                 pluginInstallStatus = null
                             },
                             singleLine = true,
-                            label = { Text("Plugin .js URL") },
+                            label = { Text("Plugin .js or manifest.json URL") },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = ElectricViolet,
                                 unfocusedBorderColor = OutlineSubtle,
@@ -279,12 +305,16 @@ fun SettingsScreen(
                                 isInstallingPlugin = true
                                 pluginInstallStatus = "Installing..."
                                 scope.launch {
-                                    val result = pluginRunner.fetchPluginFromUrl(pluginUrlInput)
+                                    val result = pluginRunner.fetchPluginsFromUrl(pluginUrlInput)
                                     isInstallingPlugin = false
-                                    result.onSuccess { plugin ->
-                                        onUpsertPlugin(plugin)
+                                    result.onSuccess { imported ->
+                                        onUpsertPlugins(imported)
                                         pluginUrlInput = ""
-                                        pluginInstallStatus = "Installed ${plugin.name} v${plugin.version}"
+                                        pluginInstallStatus = if (imported.size == 1) {
+                                            "Installed ${imported.first().name} v${imported.first().version}"
+                                        } else {
+                                            "Imported ${imported.size} providers from manifest"
+                                        }
                                     }.onFailure { err ->
                                         pluginInstallStatus = err.localizedMessage ?: "Install failed"
                                     }

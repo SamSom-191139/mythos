@@ -11,9 +11,13 @@ data class MythosPlugin(
     val category: ProviderCategory = ProviderCategory.ALL,
     val sourceUrl: String = "",
     val script: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val isNuvio: Boolean = false
 ) {
     companion object {
+        const val SAFAA_SALAM_REPO_URL =
+            "https://raw.githubusercontent.com/SafaaSalam/Arabic-Nuvio/main/manifest.json"
+
         /**
          * Parses optional header comments from a Mythos JS plugin:
          * // @id myplugin
@@ -21,7 +25,11 @@ data class MythosPlugin(
          * // @version 1.0.0
          * // @category ANIME | MOVIES_TV | ALL
          */
-        fun fromScript(script: String, sourceUrl: String = ""): MythosPlugin {
+        fun fromScript(
+            script: String,
+            sourceUrl: String = "",
+            isNuvio: Boolean = false
+        ): MythosPlugin {
             fun tag(key: String): String? =
                 Regex("""//\s*@$key\s+(.+)""", RegexOption.IGNORE_CASE)
                     .find(script)?.groupValues?.getOrNull(1)?.trim()
@@ -40,7 +48,8 @@ data class MythosPlugin(
                 category = category,
                 sourceUrl = sourceUrl,
                 script = script,
-                enabled = true
+                enabled = true,
+                isNuvio = isNuvio
             )
         }
     }

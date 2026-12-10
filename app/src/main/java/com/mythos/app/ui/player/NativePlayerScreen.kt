@@ -62,7 +62,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import com.mythos.app.data.api.ArabicSubtitleOption
 import com.mythos.app.data.api.SubtitleService
 import com.mythos.app.data.model.MediaType
 import com.mythos.app.ui.theme.DarkSlate
@@ -82,6 +81,7 @@ fun NativePlayerScreen(
     streamUrl: String,
     title: String,
     referer: String,
+    embeddedSubtitleUrl: String = "",
     tmdbId: Int = 0,
     mediaType: MediaType = MediaType.MOVIE,
     season: Int = 1,
@@ -143,9 +143,20 @@ fun NativePlayerScreen(
             }
     }
 
-    LaunchedEffect(tmdbId, season, episode, tmdbApiKey) {
+    LaunchedEffect(tmdbId, season, episode, tmdbApiKey, embeddedSubtitleUrl) {
+        val list = mutableListOf<ArabicSubtitleOption>()
+        if (embeddedSubtitleUrl.isNotBlank()) {
+            list.add(
+                ArabicSubtitleOption(
+                    id = "embedded",
+                    url = embeddedSubtitleUrl,
+                    label = "Provider Arabic Sub",
+                    isWebRelease = true
+                )
+            )
+        }
         if (tmdbId > 0 && tmdbApiKey.isNotBlank()) {
-            subtitleOptions = subtitleService.fetchArabicSubtitles(
+            list += subtitleService.fetchArabicSubtitles(
                 tmdbId = tmdbId,
                 mediaType = mediaType,
                 season = season,
@@ -153,6 +164,7 @@ fun NativePlayerScreen(
                 tmdbApiKey = tmdbApiKey
             )
         }
+        subtitleOptions = list.distinctBy { it.url }
     }
 
     LaunchedEffect(subtitleOptions, selectedSubIndex, subOffsetMs, videoFps) {

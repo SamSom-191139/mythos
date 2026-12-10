@@ -14,6 +14,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,11 +74,23 @@ private val BOTTOM_TABS = listOf(
 fun MythosNavGraph(
     settingsRepository: SettingsRepository
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val homeViewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.Factory(settingsRepository)
     )
+
+    LaunchedEffect(Unit) {
+        if (!settingsRepository.isSafaaSynced()) {
+            val runner = com.mythos.app.data.plugin.JsPluginRunner(context)
+            runner.fetchPluginsFromUrl(com.mythos.app.data.plugin.MythosPlugin.SAFAA_SALAM_REPO_URL)
+                .onSuccess { imported ->
+                    settingsRepository.upsertPlugins(imported)
+                    settingsRepository.markSafaaSynced()
+                }
+        }
+    }
 
     val homeState by homeViewModel.homeState.collectAsState()
     val exploreState by homeViewModel.exploreState.collectAsState()
@@ -93,6 +106,7 @@ fun MythosNavGraph(
     var pendingMediaType by remember { mutableStateOf(MediaType.MOVIE) }
     var pendingSeason by remember { mutableIntStateOf(1) }
     var pendingEpisode by remember { mutableIntStateOf(1) }
+    var pendingEmbeddedSubUrl by remember { mutableStateOf("") }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -181,6 +195,9 @@ fun MythosNavGraph(
                     onUpsertPlugin = { plugin ->
                         scope.launch { settingsRepository.upsertPlugin(plugin) }
                     },
+                    onUpsertPlugins = { imported ->
+                        scope.launch { settingsRepository.upsertPlugins(imported) }
+                    },
                     onDeletePlugin = { id ->
                         scope.launch { settingsRepository.deletePlugin(id) }
                     },
@@ -226,6 +243,7 @@ fun MythosNavGraph(
                     streamUrl = Uri.decode(encodedUrl),
                     title = Uri.decode(title),
                     referer = Uri.decode(referer),
+                    embeddedSubtitleUrl = pendingEmbeddedSubUrl,
                     tmdbId = pendingTmdbId,
                     mediaType = pendingMediaType,
                     season = pendingSeason,
@@ -255,11 +273,13 @@ fun MythosNavGraph(
                 pendingEpisode = episode
                 val direct = candidates.firstOrNull { it.isDirectStream }
                 if (direct != null) {
+                    pendingEmbeddedSubUrl = direct.subtitleUrl
                     val encUrl = Uri.encode(direct.url)
                     val encTitle = Uri.encode("${item.title} • ${direct.label}")
                     val encRef = Uri.encode(direct.referer)
                     navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef")
                 } else {
+                    pendingEmbeddedSubUrl = candidates.firstOrNull { it.subtitleUrl.isNotBlank() }?.subtitleUrl.orEmpty()
                     pendingCandidates = candidates
                     pendingTitle = item.title
                     navController.navigate("resolver")

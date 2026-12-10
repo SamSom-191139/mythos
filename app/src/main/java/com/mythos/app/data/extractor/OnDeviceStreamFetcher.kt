@@ -15,7 +15,8 @@ data class StreamCandidate(
     val url: String,
     val label: String,
     val referer: String = "",
-    val isDirectStream: Boolean = false
+    val isDirectStream: Boolean = false,
+    val subtitleUrl: String = ""
 )
 
 /**

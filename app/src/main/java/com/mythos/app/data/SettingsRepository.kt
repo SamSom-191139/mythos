@@ -3,6 +3,7 @@ package com.mythos.app.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -29,6 +30,7 @@ class SettingsRepository(private val context: Context) {
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val PLUGINS_JSON = stringPreferencesKey("plugins_v4_json")
+        val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v1")
         val WATCHLIST_JSON = stringPreferencesKey("watchlist_json")
     }
 
@@ -86,14 +88,29 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun upsertPlugin(plugin: MythosPlugin) {
+        upsertPlugins(listOf(plugin))
+    }
+
+    suspend fun upsertPlugins(newPlugins: List<MythosPlugin>) {
+        if (newPlugins.isEmpty()) return
         val current = pluginsFlow.first().toMutableList()
-        val idx = current.indexOfFirst { it.id == plugin.id }
-        if (idx >= 0) {
-            current[idx] = plugin
-        } else {
-            current.add(0, plugin)
+        newPlugins.forEach { plugin ->
+            val idx = current.indexOfFirst { it.id == plugin.id }
+            if (idx >= 0) {
+                current[idx] = plugin.copy(enabled = current[idx].enabled)
+            } else {
+                current.add(plugin)
+            }
         }
         savePlugins(current)
+    }
+
+    suspend fun isSafaaSynced(): Boolean = context.dataStore.data.first()[Keys.SAFAA_SYNCED] ?: false
+
+    suspend fun markSafaaSynced() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SAFAA_SYNCED] = true
+        }
     }
 
     suspend fun togglePlugin(pluginId: String, enabled: Boolean) {
