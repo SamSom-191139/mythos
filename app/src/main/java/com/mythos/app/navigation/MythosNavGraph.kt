@@ -256,8 +256,9 @@ fun MythosNavGraph(
                             activeStreamReferer = cand.referer
                             activeStreamTitle = "${activeMedia?.title ?: pendingTitle} • ${cand.label}"
                         } else {
-                            pendingCandidates = listOf(cand)
-                            pendingTitle = activeMedia?.title ?: pendingTitle
+                            pendingCandidates = listOf(cand) + allSessionCandidates.filterNot { it.url == cand.url }
+                            val epLabel = if (pendingMediaType == MediaType.TV) " S${pendingSeason}E$pendingEpisode" else ""
+                            pendingTitle = "${activeMedia?.title ?: pendingTitle.substringBefore(" S")}$epLabel"
                             navController.navigate("resolver") {
                                 popUpTo("player") { inclusive = true }
                             }

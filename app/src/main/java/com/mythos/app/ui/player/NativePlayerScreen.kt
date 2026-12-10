@@ -332,7 +332,7 @@ fun NativePlayerScreen(
                             modifier = Modifier.background(DarkSlate)
                         ) {
                             availableCandidates.forEach { cand ->
-                                val isCurrent = cand.url == streamUrl
+                                val isCurrent = cand.url == streamUrl || title.endsWith("• ${cand.label}")
                                 DropdownMenuItem(
                                     text = {
                                         Text(

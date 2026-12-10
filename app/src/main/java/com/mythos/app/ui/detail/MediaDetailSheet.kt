@@ -448,12 +448,11 @@ fun MediaDetailSheet(
                         contentPadding = PaddingValues(end = 8.dp)
                     ) {
                         items(foundCandidates) { cand ->
-                            val badge = if (cand.isDirectStream) "DIRECT" else "EMBED"
                             AssistChip(
                                 onClick = {
                                     onPlayCandidate(cand, foundCandidates, season, episode)
                                 },
-                                label = { Text("${cand.label} [$badge]") },
+                                label = { Text(cand.label) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
