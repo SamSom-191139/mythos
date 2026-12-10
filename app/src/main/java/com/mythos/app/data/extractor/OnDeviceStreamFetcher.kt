@@ -102,6 +102,11 @@ class OnDeviceStreamFetcher(context: Context) {
             3 -> listOf("الموسم الثالث", "الموسم 3", "season 3", "s03")
             4 -> listOf("الموسم الرابع", "الموسم 4", "season 4", "s04")
             5 -> listOf("الموسم الخامس", "الموسم 5", "season 5", "s05")
+            6 -> listOf("الموسم السادس", "الموسم 6", "season 6", "s06")
+            7 -> listOf("الموسم السابع", "الموسم 7", "season 7", "s07")
+            8 -> listOf("الموسم الثامن", "الموسم 8", "season 8", "s08")
+            9 -> listOf("الموسم التاسع", "الموسم 9", "season 9", "s09")
+            10 -> listOf("الموسم العاشر", "الموسم 10", "season 10", "s10")
             else -> listOf("الموسم $season", "season $season")
         }
 
@@ -110,26 +115,52 @@ class OnDeviceStreamFetcher(context: Context) {
             RegexOption.IGNORE_CASE
         )
         val qWords = cleanTitle.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
-        var bestHref: String? = null
-        var bestScore = -1
 
-        entryRegex.findAll(searchHtml).forEach { m ->
-            val href = m.groupValues[1]
-            if (item.mediaType == MediaType.MOVIE && !href.contains("/movie/")) return@forEach
-            if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
-            val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href).lowercase()
-            var score = if (hay.contains(cleanTitle.lowercase())) 100 else 0
-            qWords.forEach { w -> if (hay.includesWord(w)) score += 10 }
-            if (item.mediaType == MediaType.TV && seasonHints.any { hay.contains(it) }) {
-                score += 25
+        fun scoreHtml(html: String): Pair<String, Int>? {
+            var bestHref: String? = null
+            var bestScore = -1
+            entryRegex.findAll(html).forEach { m ->
+                val href = m.groupValues[1]
+                if (item.mediaType == MediaType.MOVIE && !href.contains("/movie/")) return@forEach
+                if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
+                val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href).lowercase()
+                val exact = hay.contains(cleanTitle.lowercase())
+                val allWords = qWords.isNotEmpty() && qWords.all { hay.includesWord(it) }
+                if (!exact && !allWords) return@forEach
+                var score = if (exact) 100 else 60
+                qWords.forEach { w -> if (hay.includesWord(w)) score += 10 }
+                if (item.mediaType == MediaType.TV && seasonHints.any { hay.contains(it) }) {
+                    score += 25
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestHref = href
+                }
             }
-            if (score > bestScore) {
-                bestScore = score
-                bestHref = href
+            return bestHref?.let { it to bestScore }
+        }
+
+        var best = scoreHtml(searchHtml)
+        if (best == null || best.second < 100) {
+            val page2Html = httpGet("$base/search?q=$encoded&section=$section&page=2", "$base/")
+            val best2 = page2Html?.let { scoreHtml(it) }
+            if (best2 != null && (best == null || best2.second > best.second)) {
+                best = best2
+            }
+        }
+        if ((best == null || best.second < 100) && qWords.size >= 2) {
+            val rarestWord = qWords.maxByOrNull { it.length }
+            if (!rarestWord.isNullOrBlank()) {
+                val encWord = URLEncoder.encode(rarestWord, StandardCharsets.UTF_8.toString())
+                val rareHtml = httpGet("$base/search?q=$encWord&section=$section", "$base/")
+                val bestRare = rareHtml?.let { scoreHtml(it) }
+                if (bestRare != null && (best == null || bestRare.second > best.second)) {
+                    best = bestRare
+                }
             }
         }
 
-        val itemUrl = bestHref ?: return emptyList()
+        val itemUrl = best?.first ?: return emptyList()
         var pageHtml = httpGet(itemUrl, "$base/") ?: return emptyList()
 
         if (item.mediaType == MediaType.TV && pageHtml.contains("/episode/")) {
