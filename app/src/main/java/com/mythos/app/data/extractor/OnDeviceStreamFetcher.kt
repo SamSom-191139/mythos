@@ -36,8 +36,8 @@ class OnDeviceStreamFetcher(context: Context) {
     private val jsRunner = JsPluginRunner(context.applicationContext)
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -54,7 +54,7 @@ class OnDeviceStreamFetcher(context: Context) {
 
         val nativeTasks = buildList {
             if ("akwam" in enabledIds || enabledIds.isEmpty()) {
-                add(async(Dispatchers.IO) { fetchFromAkwamNative(item, episode) })
+                add(async(Dispatchers.IO) { fetchFromAkwamNative(item, season, episode) })
             }
             if ("vixsrc" in enabledIds || "cineby" in enabledIds || enabledIds.isEmpty()) {
                 add(async(Dispatchers.IO) { fetchFromVixSrcNative(item, season, episode) })
@@ -89,12 +89,21 @@ class OnDeviceStreamFetcher(context: Context) {
         }
     }
 
-    private fun fetchFromAkwamNative(item: MediaItem, episode: Int): List<StreamCandidate> {
+    private fun fetchFromAkwamNative(item: MediaItem, season: Int, episode: Int): List<StreamCandidate> {
         val base = "https://akwam.ss"
         val cleanTitle = item.title.replace(Regex("[:\\-–—]"), " ").replace(Regex("\\s+"), " ").trim()
         val section = if (item.mediaType == MediaType.TV) "series" else "movie"
         val encoded = URLEncoder.encode(cleanTitle, StandardCharsets.UTF_8.toString())
         val searchHtml = httpGet("$base/search?q=$encoded&section=$section", "$base/") ?: return emptyList()
+
+        val seasonHints = when (season) {
+            1 -> listOf("الموسم الاول", "الموسم الأول", "الموسم 1", "season 1", "s01")
+            2 -> listOf("الموسم الثاني", "الموسم 2", "season 2", "s02")
+            3 -> listOf("الموسم الثالث", "الموسم 3", "season 3", "s03")
+            4 -> listOf("الموسم الرابع", "الموسم 4", "season 4", "s04")
+            5 -> listOf("الموسم الخامس", "الموسم 5", "season 5", "s05")
+            else -> listOf("الموسم $season", "season $season")
+        }
 
         val entryRegex = Regex(
             """<h3[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>\s*<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)</a>""",
@@ -110,7 +119,10 @@ class OnDeviceStreamFetcher(context: Context) {
             if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
             val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href).lowercase()
             var score = if (hay.contains(cleanTitle.lowercase())) 100 else 0
-            qWords.forEach { w -> if (hay.contains(w)) score += 10 }
+            qWords.forEach { w -> if (hay.includesWord(w)) score += 10 }
+            if (item.mediaType == MediaType.TV && seasonHints.any { hay.contains(it) }) {
+                score += 25
+            }
             if (score > bestScore) {
                 bestScore = score
                 bestHref = href
@@ -248,11 +260,14 @@ class OnDeviceStreamFetcher(context: Context) {
         )
     }
 
+    private fun String.includesWord(word: String): Boolean = contains(word)
+
     private fun httpGet(url: String, referer: String, origin: String = ""): String? {
         return runCatching {
+            val safeUrl = encodeNonAsciiUrl(url)
             val safeReferer = encodeNonAsciiUrl(referer)
             val req = Request.Builder()
-                .url(url)
+                .url(safeUrl)
                 .header("User-Agent", ua)
                 .header("Accept", "application/json, text/html, */*")
                 .apply {
