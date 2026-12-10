@@ -74,12 +74,11 @@ async function getServer(): Promise<OMSSServer> {
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
     try {
         if (req.url) {
-            const parsed = new URL(req.url, 'http://localhost');
-            const originalPath = parsed.searchParams.get('__path');
-            if (originalPath) {
-                parsed.searchParams.delete('__path');
-                const qs = parsed.searchParams.toString();
-                req.url = originalPath + (qs ? `?${qs}` : '');
+            // Strip /api prefix when routed through Vercel catch-all or /api
+            if (req.url === '/api' || req.url.startsWith('/api?')) {
+                req.url = '/' + req.url.slice(4);
+            } else if (req.url.startsWith('/api/')) {
+                req.url = req.url.slice(4);
             }
         }
         const server = await getServer();
