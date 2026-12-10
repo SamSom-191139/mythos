@@ -1,6 +1,6 @@
 {
   "name": "Mythos Arabic & Global Plugins",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "scrapers": [
     {
       "id": "witanime",
@@ -14,6 +14,20 @@
       "name": "Anime4Up",
       "version": "1.0.0",
       "filename": "providers/anime4up.js",
+      "enabled": true
+    },
+    {
+      "id": "anime3rb",
+      "name": "Anime3rb",
+      "version": "1.0.0",
+      "filename": "providers/anime3rb.js",
+      "enabled": true
+    },
+    {
+      "id": "animenexus",
+      "name": "Anime Nexus",
+      "version": "1.0.0",
+      "filename": "providers/animenexus.js",
       "enabled": true
     },
     {
