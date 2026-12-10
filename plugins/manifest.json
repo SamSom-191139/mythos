@@ -1,6 +1,6 @@
 {
   "name": "Mythos Arabic & Global Plugins",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "scrapers": [
     {
       "id": "witanime",
@@ -17,38 +17,10 @@
       "enabled": true
     },
     {
-      "id": "anime3rb",
-      "name": "Anime3rb",
-      "version": "1.0.0",
-      "filename": "providers/anime3rb.js",
-      "enabled": true
-    },
-    {
-      "id": "animenexus",
-      "name": "Anime Nexus",
-      "version": "1.0.0",
-      "filename": "providers/animenexus.js",
-      "enabled": true
-    },
-    {
       "id": "akwam",
       "name": "Akwam",
       "version": "1.0.0",
       "filename": "providers/akwam.js",
-      "enabled": true
-    },
-    {
-      "id": "faselhd",
-      "name": "FaselHD",
-      "version": "1.0.0",
-      "filename": "providers/faselhd.js",
-      "enabled": true
-    },
-    {
-      "id": "egydead",
-      "name": "EgyDead",
-      "version": "1.0.0",
-      "filename": "providers/egydead.js",
       "enabled": true
     },
     {

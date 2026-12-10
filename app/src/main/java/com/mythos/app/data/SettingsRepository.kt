@@ -29,8 +29,8 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
-        val PLUGINS_JSON = stringPreferencesKey("plugins_v4_json")
-        val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v1")
+        val PLUGINS_JSON = stringPreferencesKey("plugins_v5_json")
+        val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v2")
         val WATCHLIST_JSON = stringPreferencesKey("watchlist_json")
     }
 

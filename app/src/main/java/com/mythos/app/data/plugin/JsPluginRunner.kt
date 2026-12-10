@@ -94,8 +94,7 @@ class JsPluginRunner(private val context: Context) {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
     private val defaultEnabledNuvioIds = setOf(
-        "akwam", "faselhd", "mycima", "shahid4u", "topcinema",
-        "wecima", "3isk", "alooytv", "anime4up", "witanime", "anim3rb", "cineby"
+        "akwam", "cineby"
     )
 
     suspend fun fetchPluginsFromUrl(url: String): Result<List<MythosPlugin>> =
@@ -308,13 +307,16 @@ class JsPluginRunner(private val context: Context) {
                   out.push({ url: m[0], label: providerName, referer: pageUrl, isDirectStream: true });
                 }
               }
-              var srvRe = /(?:data-ep-url|data-link|src)=["'](https?:\/\/[^"']+)["']/gi;
+              var srvRe = /(?:data-ep-url|data-link)=["'](https?:\/\/[^"']+)["']|<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/gi;
               while ((m = srvRe.exec(html)) !== null) {
-                var u = m[1];
+                var u = m[1] || m[2];
+                if (!u) continue;
                 var l = u.toLowerCase();
                 if (!seen[u] && l.indexOf("google") === -1 && l.indexOf("facebook") === -1 &&
                     l.indexOf("twitter") === -1 && l.indexOf("cloudflare") === -1 &&
-                    !l.endsWith(".js") && !l.endsWith(".css") && !l.endsWith(".png") && !l.endsWith(".jpg")) {
+                    l.indexOf("youtube") === -1 && l.indexOf("wp-content") === -1 &&
+                    !l.endsWith(".js") && !l.endsWith(".css") && !l.endsWith(".png") &&
+                    !l.endsWith(".jpg") && !l.endsWith(".jpeg") && !l.endsWith(".svg")) {
                   seen[u] = true;
                   out.push({
                     url: u,
