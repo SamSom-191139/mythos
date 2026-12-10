@@ -1,0 +1,71 @@
+import { OMSSServer } from '@omss/framework';
+import 'dotenv/config';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { knownThirdPartyProxies } from '../src/thirdPartyProxies.js';
+import { streamPatterns } from '../src/streamPatterns.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+let readyPromise: Promise<OMSSServer> | null = null;
+
+async function getServer(): Promise<OMSSServer> {
+    if (!readyPromise) {
+        readyPromise = (async () => {
+            const server = new OMSSServer({
+                name: 'CinePro',
+                version: '1.0.0',
+                host: '0.0.0.0',
+                port: Number(process.env.PORT ?? 3000),
+                publicUrl: process.env.PUBLIC_URL,
+                cache: {
+                    type: (process.env.CACHE_TYPE as 'memory' | 'redis') ?? 'memory',
+                    ttl: {
+                        sources: 60 * 60,
+                        subtitles: 60 * 60 * 24
+                    }
+                },
+                tmdb: {
+                    apiKey: process.env.TMDB_API_KEY ?? '',
+                    cacheTTL: 24 * 60 * 60
+                },
+                proxyConfig: {
+                    knownThirdPartyProxies,
+                    streamPatterns
+                },
+                cors: {
+                    origin: process.env.CORS_ORIGIN ?? '*',
+                    methods: ['GET', 'OPTIONS'],
+                    allowedHeaders: ['Content-Type', 'Authorization'],
+                    exposedHeaders: ['Content-Range', 'Accept-Ranges', 'ETag'],
+                    preflightContinue: false,
+                    optionsSuccessStatus: 204
+                },
+                stremio: {
+                    enableNativeAddon: process.env.STREMIO_ADDON === 'true',
+                    stremioAddons: []
+                },
+                mcp: {
+                    enabled: process.env.MCP_ENABLED === 'true'
+                }
+            });
+
+            const registry = server.getRegistry();
+            const distProviders = path.join(__dirname, '../dist/providers/');
+            const srcProviders = path.join(__dirname, '../src/providers/');
+            const providersDir = fs.existsSync(distProviders) ? distProviders : srcProviders;
+            await registry.discoverProviders(providersDir);
+            await server.getInstance().ready();
+            return server;
+        })();
+    }
+    return readyPromise;
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+    const server = await getServer();
+    server.getInstance().server.emit('request', req, res);
+}
