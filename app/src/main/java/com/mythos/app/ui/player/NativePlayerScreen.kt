@@ -2,12 +2,14 @@ package com.mythos.app.ui.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -24,9 +27,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +46,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -49,14 +56,17 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.mythos.app.data.api.SubtitleService
+import com.mythos.app.data.model.MediaType
 import com.mythos.app.ui.theme.ElectricViolet
+import com.mythos.app.ui.theme.SoftCyan
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
 import okhttp3.OkHttpClient
 
 /**
  * Fullscreen native ExoPlayer screen for playing resolved HLS (.m3u8) and MP4 streams
- * directly inside Mythos without any browser website UI.
+ * directly inside Mythos with automatic Arabic (.srt) subtitles from OpenSubtitles v3.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -64,12 +74,19 @@ fun NativePlayerScreen(
     streamUrl: String,
     title: String,
     referer: String,
+    tmdbId: Int = 0,
+    mediaType: MediaType = MediaType.MOVIE,
+    season: Int = 1,
+    episode: Int = 1,
+    tmdbApiKey: String = "",
     onBack: () -> Unit,
     onOpenInWebFallback: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val subtitleService = remember { SubtitleService() }
     var playerError by remember { mutableStateOf<String?>(null) }
+    var arabicSubLoaded by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(streamUrl, referer) {
         val headers = buildMap {
@@ -92,6 +109,36 @@ fun NativePlayerScreen(
                 playWhenReady = true
                 prepare()
             }
+    }
+
+    LaunchedEffect(streamUrl, tmdbId, season, episode, tmdbApiKey) {
+        if (tmdbId > 0 && tmdbApiKey.isNotBlank()) {
+            val subUrl = subtitleService.fetchArabicSubtitleUrl(
+                tmdbId = tmdbId,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                tmdbApiKey = tmdbApiKey
+            )
+            if (!subUrl.isNullOrBlank()) {
+                val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                    .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                    .setLanguage("ar")
+                    .setLabel("Arabic")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = exoPlayer.playWhenReady
+                val itemWithSubs = MediaItem.Builder()
+                    .setUri(streamUrl)
+                    .setSubtitleConfigurations(listOf(subConfig))
+                    .build()
+                exoPlayer.setMediaItem(itemWithSubs, pos)
+                exoPlayer.playWhenReady = wasPlaying
+                exoPlayer.prepare()
+                arabicSubLoaded = true
+            }
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -151,29 +198,50 @@ fun NativePlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top overlay bar with Back button and Title
+        // Top overlay bar with Back button, Title, and Arabic Subtitle badge
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color.Black.copy(alpha = 0.45f))
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = TextPrimary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            if (arabicSubLoaded) {
+                Surface(
+                    color = SoftCyan.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.padding(end = 8.dp)
+                ) {
+                    Text(
+                        text = "AR Sub",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SoftCyan,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
 
         playerError?.let { err ->

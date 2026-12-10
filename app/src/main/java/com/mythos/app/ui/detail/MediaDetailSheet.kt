@@ -74,7 +74,7 @@ fun MediaDetailSheet(
     plugins: List<MythosPlugin>,
     onDismiss: () -> Unit,
     onToggleWatchlist: (MediaItem) -> Unit,
-    onPlayWithAutoFetch: (candidates: List<StreamCandidate>) -> Unit
+    onPlayWithAutoFetch: (candidates: List<StreamCandidate>, season: Int, episode: Int) -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -273,7 +273,7 @@ fun MediaDetailSheet(
                             if (candidates.isEmpty()) {
                                 noStreamsFound = true
                             } else {
-                                onPlayWithAutoFetch(candidates)
+                                onPlayWithAutoFetch(candidates, season, episode)
                             }
                         }
                     },

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +35,7 @@ import androidx.navigation.navArgument
 import com.mythos.app.data.SettingsRepository
 import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
+import com.mythos.app.data.model.MediaType
 import com.mythos.app.ui.detail.MediaDetailSheet
 import com.mythos.app.ui.explore.ExploreScreen
 import com.mythos.app.ui.home.HomeScreen
@@ -87,6 +89,10 @@ fun MythosNavGraph(
     var selectedMedia by remember { mutableStateOf<MediaItem?>(null) }
     var pendingCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
     var pendingTitle by remember { mutableStateOf("") }
+    var pendingTmdbId by remember { mutableIntStateOf(0) }
+    var pendingMediaType by remember { mutableStateOf(MediaType.MOVIE) }
+    var pendingSeason by remember { mutableIntStateOf(1) }
+    var pendingEpisode by remember { mutableIntStateOf(1) }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -220,6 +226,11 @@ fun MythosNavGraph(
                     streamUrl = Uri.decode(encodedUrl),
                     title = Uri.decode(title),
                     referer = Uri.decode(referer),
+                    tmdbId = pendingTmdbId,
+                    mediaType = pendingMediaType,
+                    season = pendingSeason,
+                    episode = pendingEpisode,
+                    tmdbApiKey = tmdbApiKey,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -236,8 +247,12 @@ fun MythosNavGraph(
             onToggleWatchlist = { media ->
                 scope.launch { settingsRepository.toggleWatchlist(media) }
             },
-            onPlayWithAutoFetch = { candidates ->
+            onPlayWithAutoFetch = { candidates, season, episode ->
                 selectedMedia = null
+                pendingTmdbId = item.id
+                pendingMediaType = item.mediaType
+                pendingSeason = season
+                pendingEpisode = episode
                 val direct = candidates.firstOrNull { it.isDirectStream }
                 if (direct != null) {
                     val encUrl = Uri.encode(direct.url)
