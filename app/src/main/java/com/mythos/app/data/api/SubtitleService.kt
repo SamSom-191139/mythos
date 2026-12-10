@@ -157,7 +157,7 @@ class SubtitleService {
         offsetMs: Long,
         isVtt: Boolean = false
     ): Uri? = withContext(Dispatchers.IO) {
-        val rawText = httpGet(subtitleUrl) ?: return@withContext null
+        val rawText = httpGet(subtitleUrl)?.removePrefix("\uFEFF") ?: return@withContext null
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
@@ -169,7 +169,7 @@ class SubtitleService {
             transformTimestamps(rawText, scale, offsetMs, isVtt)
         }
         val ext = if (isVtt) "vtt" else "srt"
-        val outFile = File(context.cacheDir, "mythos_ar_sub_${offsetMs}_${(scale * 1000).toInt()}.$ext")
+        val outFile = File(context.cacheDir, "mythos_ar_${subtitleUrl.hashCode()}_${offsetMs}_${(scale * 1000).toInt()}.$ext")
         outFile.writeText(synced, Charsets.UTF_8)
         Uri.fromFile(outFile)
     }

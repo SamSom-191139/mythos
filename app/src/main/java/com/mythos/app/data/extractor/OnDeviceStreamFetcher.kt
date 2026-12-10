@@ -68,20 +68,10 @@ class OnDeviceStreamFetcher(context: Context) {
                 add(async(Dispatchers.IO) { fetchFromVixSrcNative(item, season, episode) })
                 add(async(Dispatchers.IO) { buildEmbedFallbackCandidates(item, season, episode) })
             }
-            if (item.isAnime && ("anime4up" in enabledIds || enabledIds.isEmpty())) {
-                add(async(Dispatchers.IO) {
-                    fetchFromWordPressAnimeNative(titleVariants, episode, "https://animee4up.com", "animee4up\\.com", "Anime4Up")
-                })
-            }
-            if (item.isAnime && ("witanime" in enabledIds || enabledIds.isEmpty())) {
-                add(async(Dispatchers.IO) {
-                    fetchFromWordPressAnimeNative(titleVariants, episode, "https://witanime.site", "witanime\\.site", "WitAnime")
-                })
-            }
         }
 
         // Also run any user-installed custom JS plugins (not already handled natively above)
-        val nativeHandledIds = setOf("akwam", "vixsrc", "cineby", "anime4up", "witanime")
+        val nativeHandledIds = setOf("akwam", "vixsrc", "cineby")
         val targetCat = if (item.isAnime) ProviderCategory.ANIME else ProviderCategory.MOVIES_TV
         val customPlugins = plugins.filter {
             it.enabled &&
@@ -298,48 +288,6 @@ class OnDeviceStreamFetcher(context: Context) {
                 isDirectStream = true
             )
         )
-    }
-
-    private fun fetchFromWordPressAnimeNative(
-        titleVariants: List<String>,
-        episode: Int,
-        base: String,
-        hostPattern: String,
-        label: String
-    ): List<StreamCandidate> {
-        val animeRegex = Regex("""href=["'](https?://$hostPattern/anime/[^"']+)["']""", RegexOption.IGNORE_CASE)
-        val epRegex = Regex(
-            """href=["'](https?://$hostPattern/episode/[^"']*(?:episode-|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-|\u0627\u0644\u062d\u0644\u0642\u0629-)$episode(?:[^0-9"']|$)[^"']*)["']""",
-            RegexOption.IGNORE_CASE
-        )
-        val anyEpRegex = Regex("""href=["'](https?://$hostPattern/episode/[^"']+)["']""", RegexOption.IGNORE_CASE)
-
-        for (variant in titleVariants) {
-            val encoded = URLEncoder.encode(variant.trim(), StandardCharsets.UTF_8.toString())
-            val searchHtml = httpGet("$base/?s=$encoded", "$base/") ?: continue
-            val qWords = variant.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
-            val animeUrl = animeRegex.findAll(searchHtml)
-                .map { it.groupValues[1] }
-                .firstOrNull { u ->
-                    val low = u.lowercase()
-                    qWords.isEmpty() || qWords.all { low.contains(it) } ||
-                        (qWords.size >= 2 && qWords.count { low.contains(it) } >= (qWords.size + 1) / 2)
-                }
-                ?: continue
-            val animeHtml = httpGet(animeUrl, "$base/") ?: continue
-            val targetUrl = epRegex.find(animeHtml)?.groupValues?.getOrNull(1)
-                ?: anyEpRegex.find(animeHtml)?.groupValues?.getOrNull(1)
-                ?: animeUrl
-            return listOf(
-                StreamCandidate(
-                    url = targetUrl,
-                    label = label,
-                    referer = animeUrl,
-                    isDirectStream = false
-                )
-            )
-        }
-        return emptyList()
     }
 
     private fun buildEmbedFallbackCandidates(item: MediaItem, season: Int, episode: Int): List<StreamCandidate> {

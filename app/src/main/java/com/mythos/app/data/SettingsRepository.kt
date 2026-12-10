@@ -52,7 +52,10 @@ class SettingsRepository(private val context: Context) {
         if (raw.isNullOrBlank()) {
             DefaultPlugins.ALL_DEFAULT_PLUGINS
         } else {
-            runCatching { json.decodeFromString<List<MythosPlugin>>(raw).filter { it.id != "fmovie" } }
+            runCatching {
+                json.decodeFromString<List<MythosPlugin>>(raw)
+                    .filter { it.id !in setOf("fmovie", "witanime", "anime4up") }
+            }
                 .getOrElse { DefaultPlugins.ALL_DEFAULT_PLUGINS }
         }
     }
