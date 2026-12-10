@@ -123,10 +123,11 @@ class JsPluginRunner(private val context: Context) {
                                     val headerCat = Regex("""//\s*@category\s+(\w+)""", RegexOption.IGNORE_CASE)
                                         .find(script)?.groupValues?.getOrNull(1)?.uppercase()
                                     val category = ProviderCategory.entries.firstOrNull { it.name == headerCat }
-                                        ?: if (idLower.contains("anime") || idLower.contains("anim3rb") || idLower.contains("toon")) {
-                                            ProviderCategory.ANIME
-                                        } else {
-                                            ProviderCategory.MOVIES_TV
+                                        ?: when {
+                                            idLower == "cineby" || idLower == "vixsrc" -> ProviderCategory.ALL
+                                            idLower.contains("anime") || idLower.contains("anim3rb") || idLower.contains("toon") ->
+                                                ProviderCategory.ANIME
+                                            else -> ProviderCategory.MOVIES_TV
                                         }
                                     val isNuvioScript = script.contains("module.exports") &&
                                         !Regex("""function\s+getStreams\s*\(\s*media\s*\)""").containsMatchIn(script)

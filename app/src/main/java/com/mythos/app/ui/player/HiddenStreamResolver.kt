@@ -58,12 +58,14 @@ fun HiddenStreamResolver(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var followedIframeUrl by remember { mutableStateOf<String?>(null) }
 
+    var hasFailed by remember(candidates) { mutableStateOf(false) }
+
     val currentCandidate = candidates.getOrNull(candidateIndex)
 
     LaunchedEffect(candidateIndex, candidates, resolved) {
         if (resolved) return@LaunchedEffect
         if (currentCandidate == null) {
-            onFailed()
+            hasFailed = true
             return@LaunchedEffect
         }
         if (currentCandidate.isDirectStream) {
@@ -83,7 +85,7 @@ fun HiddenStreamResolver(
             if (candidateIndex + 1 < candidates.size) {
                 candidateIndex++
             } else {
-                onFailed()
+                hasFailed = true
             }
         }
     }
@@ -113,6 +115,8 @@ fun HiddenStreamResolver(
                         setSupportMultipleWindows(false)
                         javaScriptCanOpenWindowsAutomatically = false
                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        userAgentString =
+                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
                     }
 
                     val jsBridge = object {
@@ -127,6 +131,20 @@ fun HiddenStreamResolver(
                                             iframeUrl,
                                             if (ref.isNotBlank()) mapOf("Referer" to ref) else emptyMap()
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        @JavascriptInterface
+                        fun onStreamFound(streamUrl: String) {
+                            if (!resolved && streamUrl.startsWith("http") && !streamUrl.startsWith("blob:")) {
+                                val cand = candidates.getOrNull(candidateIndex)
+                                val ref = followedIframeUrl ?: cand?.referer ?: cand?.url ?: ""
+                                post {
+                                    if (!resolved) {
+                                        resolved = true
+                                        onResolved(streamUrl, ref, cand?.label ?: "Stream")
                                     }
                                 }
                             }
@@ -183,6 +201,14 @@ fun HiddenStreamResolver(
                                       var el = document.querySelector(selectors[i]);
                                       if (el && el.click) { try { el.click(); } catch (e) {} }
                                     }
+                                    var videos = document.querySelectorAll('video, video source');
+                                    for (var v = 0; v < videos.length; v++) {
+                                      var vsrc = videos[v].currentSrc || videos[v].src || '';
+                                      if (vsrc && vsrc.indexOf('http') === 0 && vsrc.indexOf('blob:') !== 0) {
+                                        MythosResolver.onStreamFound(vsrc);
+                                        return;
+                                      }
+                                    }
                                     var frames = document.querySelectorAll('iframe[src^="http"]');
                                     for (var j = 0; j < frames.length; j++) {
                                       var src = frames[j].src || '';
@@ -220,22 +246,40 @@ fun HiddenStreamResolver(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(32.dp)
         ) {
-            CircularProgressIndicator(color = ElectricViolet)
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Fetching stream for $title",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Trying ${currentCandidate?.label ?: "source"} (${candidateIndex + 1}/${candidates.size.coerceAtLeast(1)})...",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            OutlinedButton(onClick = onCancel) {
-                Text("Cancel")
+            if (hasFailed) {
+                Text(
+                    text = "No playable stream extracted for $title",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "These embed hosts blocked automated extraction or had no direct .m3u8/.mp4 stream. Try another provider in Sources or a Movie/Series.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                OutlinedButton(onClick = onFailed) {
+                    Text("Go Back")
+                }
+            } else {
+                CircularProgressIndicator(color = ElectricViolet)
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = "Fetching stream for $title",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Trying ${currentCandidate?.label ?: "source"} (${candidateIndex + 1}/${candidates.size.coerceAtLeast(1)})...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                OutlinedButton(onClick = onCancel) {
+                    Text("Cancel")
+                }
             }
         }
     }
