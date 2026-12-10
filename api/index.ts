@@ -54,18 +54,31 @@ async function getServer(): Promise<OMSSServer> {
             });
 
             const registry = server.getRegistry();
-            const distProviders = path.join(__dirname, '../dist/providers/');
-            const srcProviders = path.join(__dirname, '../src/providers/');
-            const providersDir = fs.existsSync(distProviders) ? distProviders : srcProviders;
+            const candidates = [
+                path.join(__dirname, '../dist/providers/'),
+                path.join(process.cwd(), 'dist/providers/'),
+                path.join(__dirname, '../src/providers/')
+            ];
+            const providersDir = candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
             await registry.discoverProviders(providersDir);
             await server.getInstance().ready();
             return server;
-        })();
+        })().catch((err) => {
+            readyPromise = null;
+            throw err;
+        });
     }
     return readyPromise;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-    const server = await getServer();
-    server.getInstance().server.emit('request', req, res);
+    try {
+        const server = await getServer();
+        server.getInstance().server.emit('request', req, res);
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'CinePro startup failed', message }));
+    }
 }
