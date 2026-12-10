@@ -246,8 +246,12 @@ class OnDeviceStreamFetcher(context: Context) {
         val base = "https://animee4up.com"
         val encoded = URLEncoder.encode(item.title.trim(), StandardCharsets.UTF_8.toString())
         val searchHtml = httpGet("$base/?s=$encoded", "$base/") ?: return emptyList()
+        val qWords = item.title.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
         val animeUrl = Regex("""href=["'](https?://animee4up\.com/anime/[^"']+)["']""", RegexOption.IGNORE_CASE)
-            .find(searchHtml)?.groupValues?.getOrNull(1) ?: return emptyList()
+            .findAll(searchHtml)
+            .map { it.groupValues[1] }
+            .firstOrNull { u -> qWords.isEmpty() || qWords.any { u.lowercase().contains(it) } }
+            ?: return emptyList()
         val animeHtml = httpGet(animeUrl, "$base/") ?: return emptyList()
         val epRegex = Regex(
             """href=["'](https?://animee4up\.com/episode/[^"']*(?:episode-|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-|\u0627\u0644\u062d\u0644\u0642\u0629-)$episode(?:[^0-9"']|$)[^"']*)["']""",
@@ -271,8 +275,12 @@ class OnDeviceStreamFetcher(context: Context) {
         val base = "https://witanime.site"
         val encoded = URLEncoder.encode(item.title.trim(), StandardCharsets.UTF_8.toString())
         val searchHtml = httpGet("$base/?s=$encoded", "$base/") ?: return emptyList()
+        val qWords = item.title.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
         val animeUrl = Regex("""href=["'](https?://witanime\.site/anime/[^"']+)["']""", RegexOption.IGNORE_CASE)
-            .find(searchHtml)?.groupValues?.getOrNull(1) ?: return emptyList()
+            .findAll(searchHtml)
+            .map { it.groupValues[1] }
+            .firstOrNull { u -> qWords.isEmpty() || qWords.any { u.lowercase().contains(it) } }
+            ?: return emptyList()
         val animeHtml = httpGet(animeUrl, "$base/") ?: return emptyList()
         val epRegex = Regex(
             """href=["'](https?://witanime\.site/episode/[^"']*(?:episode-|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-|\u0627\u0644\u062d\u0644\u0642\u0629-)$episode(?:[^0-9"']|$)[^"']*)["']""",

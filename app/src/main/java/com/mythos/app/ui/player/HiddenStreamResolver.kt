@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mythos.app.data.extractor.StreamCandidate
@@ -80,7 +81,7 @@ fun HiddenStreamResolver(
             emptyMap()
         }
         webViewRef?.loadUrl(currentCandidate.url, headers)
-        delay(12_000)
+        delay(18_000)
         if (!resolved) {
             if (candidateIndex + 1 < candidates.size) {
                 candidateIndex++
@@ -121,26 +122,10 @@ fun HiddenStreamResolver(
 
                     val jsBridge = object {
                         @JavascriptInterface
-                        fun onIframeFound(iframeUrl: String) {
-                            if (!resolved && iframeUrl.startsWith("http") && iframeUrl != followedIframeUrl) {
-                                followedIframeUrl = iframeUrl
-                                post {
-                                    if (!resolved) {
-                                        val ref = currentCandidate?.url ?: ""
-                                        loadUrl(
-                                            iframeUrl,
-                                            if (ref.isNotBlank()) mapOf("Referer" to ref) else emptyMap()
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        @JavascriptInterface
                         fun onStreamFound(streamUrl: String) {
-                            if (!resolved && streamUrl.startsWith("http") && !streamUrl.startsWith("blob:")) {
+                            if (!resolved && streamUrl.startsWith("http") && !streamUrl.startsWith("blob:") && isPlayableStreamUrl(streamUrl)) {
                                 val cand = candidates.getOrNull(candidateIndex)
-                                val ref = followedIframeUrl ?: cand?.referer ?: cand?.url ?: ""
+                                val ref = cand?.url?.takeIf { it.startsWith("http") } ?: cand?.referer ?: ""
                                 post {
                                     if (!resolved) {
                                         resolved = true
@@ -162,9 +147,9 @@ fun HiddenStreamResolver(
                             if (!resolved && isPlayableStreamUrl(reqUrl)) {
                                 val cand = candidates.getOrNull(candidateIndex)
                                 val ref = request.requestHeaders?.get("Referer")
-                                    ?: followedIframeUrl
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: cand?.url?.takeIf { it.startsWith("http") }
                                     ?: cand?.referer
-                                    ?: cand?.url
                                     ?: ""
                                 view?.post {
                                     if (!resolved) {
@@ -181,11 +166,35 @@ fun HiddenStreamResolver(
                             view?.evaluateJavascript(
                                 """
                                 (function() {
+                                  if (!window.__mythosHooked) {
+                                    window.__mythosHooked = true;
+                                    var origFetch = window.fetch;
+                                    if (origFetch) {
+                                      window.fetch = function(input, init) {
+                                        try {
+                                          var u = typeof input === 'string' ? input : (input && input.url);
+                                          if (u && (u.indexOf('.m3u8') !== -1 || u.indexOf('.mp4') !== -1)) {
+                                            MythosResolver.onStreamFound(u);
+                                          }
+                                        } catch (e) {}
+                                        return origFetch.apply(this, arguments);
+                                      };
+                                    }
+                                    var origOpen = XMLHttpRequest.prototype.open;
+                                    XMLHttpRequest.prototype.open = function(method, url) {
+                                      try {
+                                        if (url && (url.indexOf('.m3u8') !== -1 || url.indexOf('.mp4') !== -1)) {
+                                          MythosResolver.onStreamFound(url);
+                                        }
+                                      } catch (e) {}
+                                      return origOpen.apply(this, arguments);
+                                    };
+                                  }
                                   if (window.__mythosLoop) clearInterval(window.__mythosLoop);
                                   var tries = 0;
                                   window.__mythosLoop = setInterval(function() {
                                     tries++;
-                                    if (tries > 10) { clearInterval(window.__mythosLoop); return; }
+                                    if (tries > 16) { clearInterval(window.__mythosLoop); return; }
                                     var selectors = [
                                       '#watch-splash',
                                       '#watch-splash button',
@@ -209,18 +218,7 @@ fun HiddenStreamResolver(
                                         return;
                                       }
                                     }
-                                    var frames = document.querySelectorAll('iframe[src^="http"]');
-                                    for (var j = 0; j < frames.length; j++) {
-                                      var src = frames[j].src || '';
-                                      var low = src.toLowerCase();
-                                      if (low.indexOf('youtube') === -1 && low.indexOf('google') === -1 &&
-                                          low.indexOf('facebook') === -1 && low.indexOf('recaptcha') === -1 &&
-                                          low.indexOf('ads') === -1) {
-                                        MythosResolver.onIframeFound(src);
-                                        break;
-                                      }
-                                    }
-                                  }, 800);
+                                  }, 900);
                                 })();
                                 """.trimIndent(),
                                 null
@@ -238,7 +236,9 @@ fun HiddenStreamResolver(
                     webViewRef = this
                 }
             },
-            modifier = Modifier.size(1.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0f)
         )
 
         Column(
