@@ -130,7 +130,13 @@ fun NativePlayerScreen(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             )
             if (referer.isNotBlank()) {
-                put("Referer", referer)
+                val safeRef = buildString {
+                    for (ch in referer) {
+                        if (ch.code <= 0x7F) append(ch)
+                        else append(java.net.URLEncoder.encode(ch.toString(), "UTF-8"))
+                    }
+                }
+                put("Referer", safeRef)
                 runCatching { android.net.Uri.parse(referer) }.getOrNull()?.let { uri ->
                     if (!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
                         put("Origin", "${uri.scheme}://${uri.host}")

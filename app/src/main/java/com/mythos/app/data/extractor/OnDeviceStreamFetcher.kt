@@ -191,7 +191,7 @@ class OnDeviceStreamFetcher(context: Context) {
         return listOf(
             StreamCandidate(
                 url = masterUrl,
-                label = "VixSrc • HLS",
+                label = "Cineby / VixSrc • HLS",
                 referer = "$base/",
                 isDirectStream = true
             )
@@ -250,16 +250,33 @@ class OnDeviceStreamFetcher(context: Context) {
 
     private fun httpGet(url: String, referer: String, origin: String = ""): String? {
         return runCatching {
+            val safeReferer = encodeNonAsciiUrl(referer)
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", ua)
-                .header("Referer", referer)
-                .apply { if (origin.isNotBlank()) header("Origin", origin) }
+                .header("Accept", "application/json, text/html, */*")
+                .apply {
+                    if (safeReferer.isNotBlank()) header("Referer", safeReferer)
+                    if (origin.isNotBlank()) header("Origin", origin)
+                }
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
             }
         }.getOrNull()
+    }
+
+    private fun encodeNonAsciiUrl(raw: String): String {
+        if (raw.all { it.code <= 0x7F }) return raw
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            if (ch.code <= 0x7F) {
+                sb.append(ch)
+            } else {
+                sb.append(URLEncoder.encode(ch.toString(), StandardCharsets.UTF_8.toString()))
+            }
+        }
+        return sb.toString()
     }
 }
