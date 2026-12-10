@@ -7,9 +7,21 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface TmdbApiService {
+
+    @GET("tv/{tv_id}")
+    suspend fun getTvDetails(
+        @Path("tv_id") tvId: Int
+    ): TmdbTvDetailsDto
+
+    @GET("tv/{tv_id}/season/{season_number}")
+    suspend fun getTvSeason(
+        @Path("tv_id") tvId: Int,
+        @Path("season_number") seasonNumber: Int
+    ): TmdbSeasonResponse
 
     @GET("trending/all/week")
     suspend fun trendingAll(

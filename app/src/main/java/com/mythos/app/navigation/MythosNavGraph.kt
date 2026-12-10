@@ -34,6 +34,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mythos.app.data.SettingsRepository
+import com.mythos.app.data.extractor.OnDeviceStreamFetcher
 import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.data.model.MediaType
@@ -101,7 +102,9 @@ fun MythosNavGraph(
     val watchlist by settingsRepository.watchlistFlow.collectAsState(initial = emptyList())
 
     var selectedMedia by remember { mutableStateOf<MediaItem?>(null) }
+    var activeMedia by remember { mutableStateOf<MediaItem?>(null) }
     var pendingCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
+    var allSessionCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
     var pendingTitle by remember { mutableStateOf("") }
     var pendingTmdbId by remember { mutableIntStateOf(0) }
     var pendingMediaType by remember { mutableStateOf(MediaType.MOVIE) }
@@ -253,6 +256,57 @@ fun MythosNavGraph(
                     episode = pendingEpisode,
                     tmdbApiKey = tmdbApiKey,
                     wyzieApiKey = wyzieApiKey,
+                    availableCandidates = allSessionCandidates,
+                    onSelectCandidate = { cand ->
+                        pendingEmbeddedSubUrl = cand.subtitleUrl
+                        if (cand.isDirectStream) {
+                            val encUrl = Uri.encode(cand.url)
+                            val encTitle = Uri.encode("${activeMedia?.title ?: pendingTitle} • ${cand.label}")
+                            val encRef = Uri.encode(cand.referer)
+                            navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
+                                popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                            }
+                        } else {
+                            pendingCandidates = listOf(cand)
+                            pendingTitle = activeMedia?.title ?: pendingTitle
+                            navController.navigate("resolver") {
+                                popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                            }
+                        }
+                    },
+                    onNextEpisode = {
+                        val currentMedia = activeMedia ?: return@NativePlayerScreen
+                        val nextEp = pendingEpisode + 1
+                        pendingEpisode = nextEp
+                        scope.launch {
+                            val fetcher = OnDeviceStreamFetcher(context)
+                            val nextCandidates = fetcher.fetchCandidates(
+                                item = currentMedia,
+                                season = pendingSeason,
+                                episode = nextEp,
+                                plugins = plugins
+                            )
+                            if (nextCandidates.isNotEmpty()) {
+                                allSessionCandidates = nextCandidates
+                                val first = nextCandidates.first()
+                                pendingEmbeddedSubUrl = first.subtitleUrl
+                                if (first.isDirectStream) {
+                                    val encUrl = Uri.encode(first.url)
+                                    val encTitle = Uri.encode("${currentMedia.title} S${pendingSeason}E$nextEp • ${first.label}")
+                                    val encRef = Uri.encode(first.referer)
+                                    navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
+                                        popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                                    }
+                                } else {
+                                    pendingCandidates = nextCandidates
+                                    pendingTitle = "${currentMedia.title} S${pendingSeason}E$nextEp"
+                                    navController.navigate("resolver") {
+                                        popUpTo("player/{encodedUrl}?title={title}&referer={referer}") { inclusive = true }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -264,28 +318,30 @@ fun MythosNavGraph(
         MediaDetailSheet(
             item = item,
             isBookmarked = isBookmarked,
+            tmdbApiKey = tmdbApiKey,
             plugins = plugins,
             onDismiss = { selectedMedia = null },
             onToggleWatchlist = { media ->
                 scope.launch { settingsRepository.toggleWatchlist(media) }
             },
-            onPlayWithAutoFetch = { candidates, season, episode ->
+            onPlayCandidate = { selected, allCandidates, season, episode ->
                 selectedMedia = null
+                activeMedia = item
                 pendingTmdbId = item.id
                 pendingMediaType = item.mediaType
                 pendingSeason = season
                 pendingEpisode = episode
-                val direct = candidates.firstOrNull { it.isDirectStream }
-                if (direct != null) {
-                    pendingEmbeddedSubUrl = direct.subtitleUrl
-                    val encUrl = Uri.encode(direct.url)
-                    val encTitle = Uri.encode("${item.title} • ${direct.label}")
-                    val encRef = Uri.encode(direct.referer)
+                allSessionCandidates = allCandidates
+                pendingEmbeddedSubUrl = selected.subtitleUrl
+                val epLabel = if (item.mediaType == MediaType.TV) " S${season}E$episode" else ""
+                if (selected.isDirectStream) {
+                    val encUrl = Uri.encode(selected.url)
+                    val encTitle = Uri.encode("${item.title}$epLabel • ${selected.label}")
+                    val encRef = Uri.encode(selected.referer)
                     navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef")
                 } else {
-                    pendingEmbeddedSubUrl = candidates.firstOrNull { it.subtitleUrl.isNotBlank() }?.subtitleUrl.orEmpty()
-                    pendingCandidates = candidates
-                    pendingTitle = item.title
+                    pendingCandidates = listOf(selected) + allCandidates.filterNot { it.url == selected.url }
+                    pendingTitle = "${item.title}$epLabel"
                     navController.navigate("resolver")
                 }
             }

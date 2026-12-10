@@ -54,3 +54,29 @@ data class TmdbMediaDto(
         )
     }
 }
+
+@Serializable
+data class TmdbTvDetailsDto(
+    val id: Int,
+    @SerialName("number_of_seasons") val numberOfSeasons: Int = 1
+)
+
+@Serializable
+data class TmdbSeasonResponse(
+    @SerialName("season_number") val seasonNumber: Int = 1,
+    val episodes: List<TmdbEpisodeDto> = emptyList()
+)
+
+@Serializable
+data class TmdbEpisodeDto(
+    val id: Int,
+    val name: String = "",
+    val overview: String = "",
+    @SerialName("episode_number") val episodeNumber: Int = 1,
+    @SerialName("season_number") val seasonNumber: Int = 1,
+    @SerialName("still_path") val stillPath: String? = null,
+    val runtime: Int? = null
+) {
+    val stillUrl: String?
+        get() = stillPath?.let { "https://image.tmdb.org/t/p/w300$it" }
+}

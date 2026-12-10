@@ -62,7 +62,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.mythos.app.data.api.ArabicSubtitleOption
 import com.mythos.app.data.api.SubtitleService
+import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaType
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.ElectricViolet
@@ -88,6 +90,9 @@ fun NativePlayerScreen(
     episode: Int = 1,
     tmdbApiKey: String = "",
     wyzieApiKey: String = "",
+    availableCandidates: List<StreamCandidate> = emptyList(),
+    onSelectCandidate: ((StreamCandidate) -> Unit)? = null,
+    onNextEpisode: (() -> Unit)? = null,
     onBack: () -> Unit,
     onOpenInWebFallback: (() -> Unit)? = null
 ) {
@@ -100,6 +105,7 @@ fun NativePlayerScreen(
     var subOffsetMs by remember { mutableLongStateOf(0L) }
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
+    var showSourceMenu by remember { mutableStateOf(false) }
 
     val isHlsStream = remember(streamUrl) {
         val lower = streamUrl.lowercase()
@@ -289,12 +295,66 @@ fun NativePlayerScreen(
                 )
             }
 
-            if (subtitleOptions.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(end = 6.dp)
-                ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(end = 6.dp)
+            ) {
+                if (availableCandidates.size > 1 && onSelectCandidate != null) {
+                    Box {
+                        Surface(
+                            color = ElectricViolet.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable { showSourceMenu = true }
+                        ) {
+                            Text(
+                                text = "Sources (${availableCandidates.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showSourceMenu,
+                            onDismissRequest = { showSourceMenu = false },
+                            modifier = Modifier.background(DarkSlate)
+                        ) {
+                            availableCandidates.forEach { cand ->
+                                val isCurrent = cand.url == streamUrl
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = cand.label,
+                                            color = if (isCurrent) SoftCyan else TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showSourceMenu = false
+                                        onSelectCandidate(cand)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (mediaType == MediaType.TV && onNextEpisode != null) {
+                    Surface(
+                        color = ElectricViolet,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { onNextEpisode() }
+                    ) {
+                        Text(
+                            text = "Next Ep ▶",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                if (subtitleOptions.isNotEmpty()) {
                     Surface(
                         color = DarkSlate.copy(alpha = 0.85f),
                         shape = RoundedCornerShape(8.dp),
@@ -347,18 +407,18 @@ fun NativePlayerScreen(
                         }
                     }
 
-                    Surface(
-                        color = DarkSlate.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.clickable { subOffsetMs += 500L }
-                    ) {
-                        Text(
-                            text = "+0.5s",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
+                        Surface(
+                            color = DarkSlate.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable { subOffsetMs += 500L }
+                        ) {
+                            Text(
+                                text = "+0.5s",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
                 }
             }
         }
