@@ -60,6 +60,8 @@ import com.mythos.app.data.ProviderConfig
 import com.mythos.app.data.ProviderRouter
 import com.mythos.app.data.api.CineProApiService
 import com.mythos.app.data.api.OmssSource
+import com.mythos.app.data.extractor.OnDeviceStreamFetcher
+import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.data.model.MediaType
 import com.mythos.app.data.model.WebProvider
@@ -84,17 +86,20 @@ fun MediaDetailSheet(
     onDismiss: () -> Unit,
     onToggleWatchlist: (MediaItem) -> Unit,
     onLaunchProvider: (provider: WebProvider, url: String, selectedLanguage: String) -> Unit,
-    onLaunchDirectStream: (url: String, label: String) -> Unit
+    onLaunchDirectStream: (url: String, label: String) -> Unit,
+    onPlayWithAutoFetch: (candidates: List<StreamCandidate>, fallbackProvider: WebProvider?, fallbackUrl: String?, selectedLanguage: String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val cineProApi = remember { CineProApiService() }
+    val streamFetcher = remember { OnDeviceStreamFetcher(cineProApi) }
     var selectedLanguage by remember(item.id, defaultLanguage) {
         mutableStateOf(defaultLanguage)
     }
 
     var season by remember(item.id) { mutableIntStateOf(1) }
     var episode by remember(item.id) { mutableIntStateOf(1) }
+    var isResolvingAutoPlay by remember(item.id) { mutableStateOf(false) }
     var cineProSources by remember(item.id) { mutableStateOf<List<OmssSource>>(emptyList()) }
     var isFetchingCinePro by remember(item.id) { mutableStateOf(false) }
     var cineProError by remember(item.id) { mutableStateOf<String?>(null) }
@@ -304,15 +309,64 @@ fun MediaDetailSheet(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Primary Watch Button
+                if (item.mediaType == MediaType.TV) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { if (season > 1) season-- },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text("S-") }
+                        Text(
+                            text = "S$season",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SoftCyan
+                        )
+                        OutlinedButton(
+                            onClick = { season++ },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text("S+") }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        OutlinedButton(
+                            onClick = { if (episode > 1) episode-- },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text("E-") }
+                        Text(
+                            text = "E$episode",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SoftCyan
+                        )
+                        OutlinedButton(
+                            onClick = { episode++ },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text("E+") }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                // Primary Native Player Button (Auto-Fetch on device)
                 Button(
                     onClick = {
-                        primaryProvider?.let { provider ->
-                            val url = ProviderRouter.buildSearchUrl(provider, item.title)
-                            onLaunchProvider(provider, url, selectedLanguage)
+                        isResolvingAutoPlay = true
+                        scope.launch {
+                            val candidates = streamFetcher.fetchCandidates(
+                                item = item,
+                                season = season,
+                                episode = episode,
+                                cineProServerUrl = cineProServerUrl
+                            )
+                            isResolvingAutoPlay = false
+                            val fallbackUrl = primaryProvider?.let {
+                                ProviderRouter.buildSearchUrl(it, item.title)
+                            }
+                            onPlayWithAutoFetch(candidates, primaryProvider, fallbackUrl, selectedLanguage)
                         }
                     },
-                    enabled = primaryProvider != null,
+                    enabled = !isResolvingAutoPlay,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ElectricViolet,
                         contentColor = TextPrimary
@@ -322,33 +376,46 @@ fun MediaDetailSheet(
                         .fillMaxWidth()
                         .height(50.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (primaryProvider != null) {
-                            "Watch on ${primaryProvider.name}"
-                        } else {
-                            "No Web Providers Configured"
-                        },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
+                    if (isResolvingAutoPlay) {
+                        CircularProgressIndicator(
+                            color = TextPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Searching Sources...",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (item.mediaType == MediaType.TV) {
+                                "Play S${season}E${episode} in Mythos"
+                            } else {
+                                "Play in Mythos Player"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
                 }
 
-                // Alternative Providers Row
-                if (rankedProviders.size > 1) {
+                // Web Providers Row (Open directly in WebView if desired)
+                if (rankedProviders.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Alternative Providers",
+                        text = "Open in Web Browser",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(rankedProviders.drop(1), key = { it.id }) { alt ->
+                        items(rankedProviders, key = { it.id }) { alt ->
                             AssistChip(
                                 onClick = {
                                     val url = ProviderRouter.buildSearchUrl(alt, item.title)

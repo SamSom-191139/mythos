@@ -32,13 +32,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mythos.app.data.SettingsRepository
+import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
+import com.mythos.app.data.model.WebProvider
 import com.mythos.app.ui.browser.BrowserScreen
 import com.mythos.app.ui.browser.FullscreenHelper
 import com.mythos.app.ui.detail.MediaDetailSheet
 import com.mythos.app.ui.explore.ExploreScreen
 import com.mythos.app.ui.home.HomeScreen
 import com.mythos.app.ui.home.HomeViewModel
+import com.mythos.app.ui.player.HiddenStreamResolver
+import com.mythos.app.ui.player.NativePlayerScreen
 import com.mythos.app.ui.settings.SettingsScreen
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.DeepObsidian
@@ -88,10 +92,19 @@ fun MythosNavGraph(
     val watchlist by settingsRepository.watchlistFlow.collectAsState(initial = emptyList())
 
     var selectedMedia by remember { mutableStateOf<MediaItem?>(null) }
+    var pendingCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
+    var pendingTitle by remember { mutableStateOf("") }
+    var pendingIsAnime by remember { mutableStateOf(false) }
+    var pendingFallbackProvider by remember { mutableStateOf<WebProvider?>(null) }
+    var pendingFallbackUrl by remember { mutableStateOf<String?>(null) }
+    var pendingLanguage by remember { mutableStateOf("en") }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = currentRoute != null && !currentRoute.startsWith("browser/")
+    val showBottomBar = currentRoute != null &&
+        !currentRoute.startsWith("browser/") &&
+        !currentRoute.startsWith("resolver") &&
+        !currentRoute.startsWith("player/")
 
     Scaffold(
         containerColor = DeepObsidian,
@@ -226,6 +239,71 @@ fun MythosNavGraph(
                     onClose = { navController.popBackStack() }
                 )
             }
+
+            composable("resolver") {
+                HiddenStreamResolver(
+                    title = pendingTitle,
+                    candidates = pendingCandidates,
+                    onResolved = { streamUrl, referer, label ->
+                        val encUrl = Uri.encode(streamUrl)
+                        val encTitle = Uri.encode("$pendingTitle • $label")
+                        val encRef = Uri.encode(referer)
+                        navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef") {
+                            popUpTo("resolver") { inclusive = true }
+                        }
+                    },
+                    onFailed = {
+                        val fbUrl = pendingFallbackUrl
+                        val fbProv = pendingFallbackProvider
+                        if (!fbUrl.isNullOrBlank() && fbProv != null) {
+                            val encodedUrl = Uri.encode(fbUrl)
+                            val encodedTitle = Uri.encode(pendingTitle)
+                            navController.navigate(
+                                "browser/$encodedUrl?title=$encodedTitle&isAnime=$pendingIsAnime&lang=$pendingLanguage&providerId=${fbProv.id}&direct=false"
+                            ) {
+                                popUpTo("resolver") { inclusive = true }
+                            }
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
+                    onCancel = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = "player/{encodedUrl}?title={title}&referer={referer}",
+                arguments = listOf(
+                    navArgument("encodedUrl") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("referer") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
+                val encodedUrl = entry.arguments?.getString("encodedUrl").orEmpty()
+                val title = entry.arguments?.getString("title").orEmpty()
+                val referer = entry.arguments?.getString("referer").orEmpty()
+
+                NativePlayerScreen(
+                    streamUrl = Uri.decode(encodedUrl),
+                    title = Uri.decode(title),
+                    referer = Uri.decode(referer),
+                    onBack = { navController.popBackStack() },
+                    onOpenInWebFallback = pendingFallbackUrl?.let { fbUrl ->
+                        {
+                            val encodedFb = Uri.encode(fbUrl)
+                            val encodedTitle = Uri.encode(pendingTitle)
+                            val provId = pendingFallbackProvider?.id.orEmpty()
+                            navController.navigate(
+                                "browser/$encodedFb?title=$encodedTitle&isAnime=$pendingIsAnime&lang=$pendingLanguage&providerId=$provId&direct=false"
+                            ) {
+                                popUpTo("player/{encodedUrl}?title={title}&referer={referer}") {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -254,8 +332,32 @@ fun MythosNavGraph(
                 val encodedUrl = Uri.encode(streamUrl)
                 val encodedTitle = Uri.encode("${item.title} • $label")
                 navController.navigate(
-                    "browser/$encodedUrl?title=$encodedTitle&isAnime=${item.isAnime}&lang=$defaultLanguage&providerId=&direct=true"
+                    "player/$encodedUrl?title=$encodedTitle&referer="
                 )
+            },
+            onPlayWithAutoFetch = { candidates, fallbackProvider, fallbackUrl, selectedLang ->
+                selectedMedia = null
+                val direct = candidates.firstOrNull { it.isDirectStream }
+                if (direct != null) {
+                    val encUrl = Uri.encode(direct.url)
+                    val encTitle = Uri.encode("${item.title} • ${direct.label}")
+                    val encRef = Uri.encode(direct.referer)
+                    navController.navigate("player/$encUrl?title=$encTitle&referer=$encRef")
+                } else if (candidates.isNotEmpty()) {
+                    pendingCandidates = candidates
+                    pendingTitle = item.title
+                    pendingIsAnime = item.isAnime
+                    pendingFallbackProvider = fallbackProvider
+                    pendingFallbackUrl = fallbackUrl
+                    pendingLanguage = selectedLang
+                    navController.navigate("resolver")
+                } else if (!fallbackUrl.isNullOrBlank() && fallbackProvider != null) {
+                    val encodedUrl = Uri.encode(fallbackUrl)
+                    val encodedTitle = Uri.encode(item.title)
+                    navController.navigate(
+                        "browser/$encodedUrl?title=$encodedTitle&isAnime=${item.isAnime}&lang=$selectedLang&providerId=${fallbackProvider.id}&direct=false"
+                    )
+                }
             }
         )
     }
