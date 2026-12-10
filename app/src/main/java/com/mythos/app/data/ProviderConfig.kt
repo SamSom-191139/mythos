@@ -44,12 +44,20 @@ object ProviderConfig {
             priority = 1
         ),
         WebProvider(
+            id = "provider_anime4up",
+            name = "Anime4Up",
+            searchUrlTemplate = "https://animee4up.com/?s={query}",
+            supportedLanguages = listOf("ar", "ja", "en"),
+            category = ProviderCategory.ANIME,
+            priority = 2
+        ),
+        WebProvider(
             id = "provider_crunchyroll",
             name = "Crunchyroll",
             searchUrlTemplate = "https://www.crunchyroll.com/search?q={query}",
             supportedLanguages = listOf("ja", "en", "ar", "fr", "es"),
             category = ProviderCategory.ANIME,
-            priority = 2
+            priority = 3
         ),
         WebProvider(
             id = "provider_cinesu",
@@ -60,12 +68,28 @@ object ProviderConfig {
             priority = 1
         ),
         WebProvider(
+            id = "provider_akwam",
+            name = "Akwam",
+            searchUrlTemplate = "https://akwam.ss/search?q={query}",
+            supportedLanguages = listOf("ar", "en"),
+            category = ProviderCategory.MOVIES_TV,
+            priority = 2
+        ),
+        WebProvider(
+            id = "provider_egydead",
+            name = "EgyDead",
+            searchUrlTemplate = "https://tv11.egydead.live/?s={query}",
+            supportedLanguages = listOf("ar", "en"),
+            category = ProviderCategory.MOVIES_TV,
+            priority = 3
+        ),
+        WebProvider(
             id = "provider_faselhd",
             name = "FaselHD",
             searchUrlTemplate = "https://faselhd.cc/?s={query}",
             supportedLanguages = listOf("ar", "en"),
             category = ProviderCategory.MOVIES_TV,
-            priority = 2
+            priority = 4
         ),
         WebProvider(
             id = "provider_fsharetv",
@@ -73,7 +97,7 @@ object ProviderConfig {
             searchUrlTemplate = "https://fsharetv.cc/search?q={query}",
             supportedLanguages = listOf("en"),
             category = ProviderCategory.MOVIES_TV,
-            priority = 3
+            priority = 5
         ),
         WebProvider(
             id = "provider_tubi",
@@ -81,7 +105,7 @@ object ProviderConfig {
             searchUrlTemplate = "https://tubitv.com/search/{query}",
             supportedLanguages = listOf("en", "es"),
             category = ProviderCategory.MOVIES_TV,
-            priority = 4
+            priority = 6
         ),
         WebProvider(
             id = "provider_justwatch",

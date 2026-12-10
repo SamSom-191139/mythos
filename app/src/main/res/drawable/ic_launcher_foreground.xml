@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized geometric M in Electric Violet -->
+    <path
+        android:fillColor="#7C4DFF"
+        android:pathData="M28,74 L28,34 L38,34 L54,54 L70,34 L80,34 L80,74 L70,74 L70,49 L54,68 L38,49 L38,74 Z" />
+    <!-- Play accent triangle in Soft Cyan -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M50,35 L60,41 L50,47 Z" />
+</vector>
