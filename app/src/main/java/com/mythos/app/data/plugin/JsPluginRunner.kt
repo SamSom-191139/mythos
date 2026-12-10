@@ -93,9 +93,7 @@ class JsPluginRunner(private val context: Context) {
     private val userAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
-    private val defaultEnabledNuvioIds = setOf(
-        "akwam", "cineby"
-    )
+    private val workingSafaaIds = setOf("akwam", "cineby")
 
     suspend fun fetchPluginsFromUrl(url: String): Result<List<MythosPlugin>> =
         withContext(Dispatchers.IO) {
@@ -108,9 +106,11 @@ class JsPluginRunner(private val context: Context) {
                         error("No scrapers found in manifest.json")
                     }
                     val baseUrl = trimmed.substringBeforeLast("/") + "/"
+                    val isSafaaRepo = trimmed.contains("SafaaSalam/Arabic-Nuvio", ignoreCase = true)
                     coroutineScope {
                         manifest.scrapers
                             .filter { it.enabled && it.filename.isNotBlank() }
+                            .filter { !isSafaaRepo || it.id.lowercase() in workingSafaaIds }
                             .map { entry ->
                                 async(Dispatchers.IO) {
                                     val scriptUrl = if (entry.filename.startsWith("http")) {
@@ -131,13 +131,13 @@ class JsPluginRunner(private val context: Context) {
                                     val isNuvioScript = script.contains("module.exports") &&
                                         !Regex("""function\s+getStreams\s*\(\s*media\s*\)""").containsMatchIn(script)
                                     MythosPlugin(
-                                        id = "nuvio_${entry.id}",
+                                        id = idLower,
                                         name = entry.name.ifBlank { entry.id },
                                         version = entry.version,
                                         category = category,
                                         sourceUrl = scriptUrl,
                                         script = script,
-                                        enabled = idLower in defaultEnabledNuvioIds || !isNuvioScript,
+                                        enabled = true,
                                         isNuvio = isNuvioScript
                                     )
                                 }

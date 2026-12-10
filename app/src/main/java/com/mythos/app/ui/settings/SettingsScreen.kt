@@ -274,7 +274,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Sync SafaaSalam Arabic-Nuvio (58 Providers)",
+                            text = "Sync SafaaSalam Working Providers",
                             color = SoftCyan
                         )
                     }

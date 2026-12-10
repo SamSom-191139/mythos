@@ -29,8 +29,8 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
-        val PLUGINS_JSON = stringPreferencesKey("plugins_v5_json")
-        val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v2")
+        val PLUGINS_JSON = stringPreferencesKey("plugins_v6_json")
+        val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v3")
         val WATCHLIST_JSON = stringPreferencesKey("watchlist_json")
     }
 
@@ -95,14 +95,17 @@ class SettingsRepository(private val context: Context) {
         if (newPlugins.isEmpty()) return
         val current = pluginsFlow.first().toMutableList()
         newPlugins.forEach { plugin ->
-            val idx = current.indexOfFirst { it.id == plugin.id }
+            val normalizedId = plugin.id.removePrefix("nuvio_").lowercase()
+            val idx = current.indexOfFirst {
+                it.id.removePrefix("nuvio_").lowercase() == normalizedId
+            }
             if (idx >= 0) {
-                current[idx] = plugin.copy(enabled = current[idx].enabled)
+                current[idx] = plugin.copy(id = normalizedId, enabled = current[idx].enabled)
             } else {
-                current.add(plugin)
+                current.add(plugin.copy(id = normalizedId))
             }
         }
-        savePlugins(current)
+        savePlugins(current.distinctBy { it.id.removePrefix("nuvio_").lowercase() })
     }
 
     suspend fun isSafaaSynced(): Boolean = context.dataStore.data.first()[Keys.SAFAA_SYNCED] ?: false

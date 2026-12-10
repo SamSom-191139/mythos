@@ -17,6 +17,8 @@ data class MythosPlugin(
     companion object {
         const val SAFAA_SALAM_REPO_URL =
             "https://raw.githubusercontent.com/SafaaSalam/Arabic-Nuvio/main/manifest.json"
+        const val MYTHOS_REPO_URL =
+            "https://raw.githubusercontent.com/SamSom-191139/mythos/main/plugins/manifest.json"
 
         /**
          * Parses optional header comments from a Mythos JS plugin:
