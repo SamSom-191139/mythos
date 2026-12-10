@@ -33,7 +33,7 @@ class SettingsRepository(private val context: Context) {
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val RESTRICT_TO_PROVIDER_DOMAIN = booleanPreferencesKey("restrict_to_provider_domain")
         val PROVIDERS_JSON = stringPreferencesKey("providers_json")
-        val PLUGINS_JSON = stringPreferencesKey("plugins_json")
+        val PLUGINS_JSON = stringPreferencesKey("plugins_v2_json")
         val WATCHLIST_JSON = stringPreferencesKey("watchlist_json")
     }
 
