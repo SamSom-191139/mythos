@@ -370,8 +370,12 @@ fun NativePlayerScreen(
     }
 
     LaunchedEffect(streamUrl, exoPlayer) {
-        kotlinx.coroutines.delay(12_000)
-        if (exoPlayer.playbackState == Player.STATE_BUFFERING && exoPlayer.currentPosition <= 0L) {
+        kotlinx.coroutines.delay(9_000)
+        val stuckAtZero = exoPlayer.currentPosition <= 0L &&
+            (exoPlayer.playbackState == Player.STATE_BUFFERING ||
+                exoPlayer.playbackState == Player.STATE_IDLE ||
+                exoPlayer.duration <= 0L)
+        if (stuckAtZero) {
             advanceToNextCandidate()
         }
     }
