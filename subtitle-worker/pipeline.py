@@ -78,20 +78,112 @@ def _resolve_ffmpeg_bin() -> str:
     raise RuntimeError("ffmpeg binary not found on PATH. Install ffmpeg and ensure it is on PATH.")
 
 
+def _build_http_headers(referer: str, user_agent: str) -> Dict[str, str]:
+    headers = {
+        "User-Agent": user_agent,
+        "Accept": "*/*",
+    }
+    if referer:
+        headers["Referer"] = referer
+        from urllib.parse import urlparse
+        parsed = urlparse(referer)
+        if parsed.scheme and parsed.netloc:
+            headers["Origin"] = f"{parsed.scheme}://{parsed.netloc}"
+    return headers
+
+
+def _extract_hls_via_httpx_pipe(
+    ffmpeg_bin: str,
+    m3u8_url: str,
+    out_wav: Path,
+    headers: Dict[str, str],
+) -> Optional[str]:
+    """Fallback for HLS streams with disguised extensions or strict TLS/headers."""
+    from urllib.parse import urljoin
+
+    with httpx.Client(headers=headers, follow_redirects=True, timeout=30.0) as client:
+        resp = client.get(m3u8_url)
+        if resp.status_code != 200:
+            return f"HTTP {resp.status_code} fetching playlist"
+        playlist_text = resp.text
+        base_url = str(resp.url)
+
+        # Handle master playlist -> pick first variant
+        if "#EXT-X-STREAM-INF" in playlist_text:
+            variant_url = None
+            for line in playlist_text.splitlines():
+                s = line.strip()
+                if s and not s.startswith("#"):
+                    variant_url = urljoin(base_url, s)
+                    break
+            if not variant_url:
+                return "Empty master playlist"
+            resp = client.get(variant_url)
+            if resp.status_code != 200:
+                return f"HTTP {resp.status_code} fetching variant playlist"
+            playlist_text = resp.text
+            base_url = str(resp.url)
+
+        seg_urls = [
+            urljoin(base_url, line.strip())
+            for line in playlist_text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        if not seg_urls:
+            return "No segments found in playlist"
+
+        tmp_ts = out_wav.with_suffix(".ts")
+        with tmp_ts.open("wb") as out_fh:
+            for seg_url in seg_urls:
+                seg_resp = client.get(seg_url)
+                if seg_resp.status_code != 200:
+                    return f"HTTP {seg_resp.status_code} fetching segment"
+                data = seg_resp.content
+                # Some anime CDNs prepend a fake PNG/GIF header before the 0x47 MPEG-TS sync byte
+                if data and data[0] != 0x47:
+                    sync_idx = data.find(b"\x47", 0, 2048)
+                    if sync_idx > 0:
+                        data = data[sync_idx:]
+                out_fh.write(data)
+
+    cmd = [
+        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(tmp_ts),
+        "-vn",
+        "-acodec", "pcm_s16le",
+        "-ar", "16000",
+        "-ac", "1",
+        str(out_wav),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    tmp_ts.unlink(missing_ok=True)
+    if proc.returncode != 0 or not out_wav.exists() or out_wav.stat().st_size == 0:
+        return proc.stderr.strip()[-300:] or "ffmpeg failed on downloaded TS"
+    return None
+
+
 def extract_audio_16k_mono_wav(
     video_url: str,
     out_wav: Path,
     referer: str = "",
-    user_agent: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+    user_agent: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
 ) -> None:
     """Extract 16kHz mono PCM WAV audio from a video URL or file using ffmpeg."""
     ffmpeg_bin = _resolve_ffmpeg_bin()
+    is_http = video_url.startswith("http://") or video_url.startswith("https://")
+    headers = _build_http_headers(referer, user_agent)
+
     cmd: List[str] = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error"]
-    if video_url.startswith("http://") or video_url.startswith("https://"):
-        headers_lines = [f"User-Agent: {user_agent}"]
-        if referer:
-            headers_lines.append(f"Referer: {referer}")
-        cmd.extend(["-headers", "\r\n".join(headers_lines) + "\r\n"])
+    if is_http:
+        headers_str = "\r\n".join(f"{k}: {v}" for k, v in headers.items()) + "\r\n"
+        cmd.extend([
+            "-headers", headers_str,
+            "-allowed_extensions", "ALL",
+            "-protocol_whitelist", "file,http,https,tcp,tls,crypto",
+            "-reconnect", "1",
+            "-reconnect_streamed", "1",
+            "-reconnect_delay_max", "5",
+        ])
     cmd.extend([
         "-i", video_url,
         "-vn",
@@ -101,8 +193,17 @@ def extract_audio_16k_mono_wav(
         str(out_wav),
     ])
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-    if proc.returncode != 0 or not out_wav.exists() or out_wav.stat().st_size == 0:
-        raise RuntimeError(f"ffmpeg audio extraction failed: {proc.stderr.strip() or 'empty output'}")
+    if proc.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 0:
+        return
+
+    err_tail = (proc.stderr or "").strip()[-300:] or "empty output"
+    if is_http and (".m3u8" in video_url.lower() or "hls" in err_tail.lower()):
+        fallback_err = _extract_hls_via_httpx_pipe(ffmpeg_bin, video_url, out_wav, headers)
+        if fallback_err is None and out_wav.exists() and out_wav.stat().st_size > 0:
+            return
+        err_tail = f"{err_tail} | fallback: {fallback_err}"
+
+    raise RuntimeError(f"ffmpeg audio extraction failed: {err_tail}")
 
 
 def split_wav_into_chunks(
