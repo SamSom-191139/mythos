@@ -59,8 +59,17 @@ class SubtitleTranslator {
         out.toString().takeIf { it.isNotBlank() }
     }
 
+    private fun normalizeTimestampPart(raw: String): String {
+        val parts = raw.trim().replace('.', ',').split(':')
+        return when (parts.size) {
+            2 -> "00:${parts[0].padStart(2, '0')}:${parts[1]}"
+            3 -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2]}"
+            else -> raw.replace('.', ',')
+        }
+    }
+
     private fun parseCues(raw: String): List<RawSrtCue> {
-        val tsRegex = Regex("""(?:(\d{1,2}):)?\d{2}:\d{2}[,.]\d{3}\s*-->\s*(?:(\d{1,2}):)?\d{2}:\d{2}[,.]\d{3}""")
+        val tsRegex = Regex("""((?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{3})""")
         val lines = raw.replace("\r\n", "\n").replace("\r", "\n").lines()
         val cues = mutableListOf<RawSrtCue>()
         var i = 0
@@ -68,7 +77,7 @@ class SubtitleTranslator {
             val line = lines[i].trim()
             val match = tsRegex.find(line)
             if (match != null) {
-                val tsNorm = match.value.replace('.', ',')
+                val tsNorm = "${normalizeTimestampPart(match.groupValues[1])} --> ${normalizeTimestampPart(match.groupValues[2])}"
                 val textBuf = mutableListOf<String>()
                 i++
                 while (i < lines.size && lines[i].isNotBlank()) {

@@ -259,19 +259,37 @@ fun NativePlayerScreen(
             )
         }
         var deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode)
-        if (deduped.isEmpty() && !isAkwamStream && tmdbId > 0) {
-            val enFallback = subtitleService.fetchEnglishSubtitleFallback(
-                tmdbId = tmdbId,
-                mediaType = mediaType,
-                season = season,
-                episode = episode,
-                tmdbApiKey = tmdbApiKey,
-                subdlApiKey = subdlApiKey,
-                title = title
-            )
-            deduped = subtitleService.filterValidSubtitles(enFallback, episode)
+        if (deduped.isEmpty() && !isAkwamStream) {
+            val embeddedEn = if (isHlsStream) {
+                autoSyncAligner.fetchFullHlsEnglishSubtitleText(streamUrl, referer)
+            } else null
+
+            if (!embeddedEn.isNullOrBlank()) {
+                val hlsKey = "hls_en:$streamUrl"
+                subtitleService.cachePreExtracted("$hlsKey|$episode", embeddedEn)
+                deduped = listOf(
+                    ArabicSubtitleOption(
+                        id = "hls_en_ai",
+                        url = hlsKey,
+                        label = "AR (AI • Stream Synced)",
+                        isWebRelease = true,
+                        isTranslatedFromEn = true
+                    )
+                )
+            } else if (tmdbId > 0) {
+                val enFallback = subtitleService.fetchEnglishSubtitleFallback(
+                    tmdbId = tmdbId,
+                    mediaType = mediaType,
+                    season = season,
+                    episode = episode,
+                    tmdbApiKey = tmdbApiKey,
+                    subdlApiKey = subdlApiKey,
+                    title = title
+                )
+                deduped = subtitleService.filterValidSubtitles(enFallback, episode)
+            }
         }
-        if (!isAkwamStream && isHlsStream && deduped.size > 1 && !deduped.first().isTranslatedFromEn) {
+        if (!isAkwamStream && isHlsStream && deduped.size > 1) {
             val best = autoSyncAligner.findBestMatchingSubtitle(streamUrl, referer, deduped) { opt ->
                 val uri = subtitleService.downloadAndSyncSrt(
                     context = context,

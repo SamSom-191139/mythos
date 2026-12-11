@@ -392,6 +392,15 @@ class SubtitleService {
         }.awaitAll().filterNotNull()
     }
 
+    suspend fun translateTextDirect(
+        englishSubtitleText: String,
+        geminiApiKey: String = ""
+    ): String? = translator.translateToArabicSrt(englishSubtitleText, geminiApiKey)
+
+    fun cachePreExtracted(key: String, text: String) {
+        subtitleCache[key] = text
+    }
+
     suspend fun downloadAndSyncSrt(
         context: Context,
         subtitleUrl: String,
@@ -412,6 +421,7 @@ class SubtitleService {
         val rawText = subtitleCache[cacheKey] ?: run {
             val baseKey = "$subtitleUrl|$episode"
             val baseExtracted = subtitleCache[baseKey] ?: run {
+                if (subtitleUrl.startsWith("hls_en:")) return@withContext null
                 val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
                     val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
                     resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null

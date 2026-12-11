@@ -82,6 +82,36 @@ class AutoSyncAligner {
         computeOptimalOffset(refCues, targetCues)
     }
 
+    suspend fun fetchFullHlsEnglishSubtitleText(
+        streamUrl: String,
+        referer: String
+    ): String? = withContext(Dispatchers.IO) {
+        val lower = streamUrl.lowercase()
+        if (!lower.contains(".m3u8") && !lower.contains("/playlist/")) return@withContext null
+
+        val masterText = httpGet(streamUrl, referer) ?: return@withContext null
+        val subPlaylistUrl = extractHlsSubtitleUri(masterText, streamUrl, preferEnglishOnly = true)
+            ?: return@withContext null
+        val subPlaylistText = httpGet(subPlaylistUrl, referer) ?: return@withContext null
+        if (subPlaylistText.trimStart().startsWith("WEBVTT")) {
+            return@withContext subPlaylistText
+        }
+
+        val segUrls = subPlaylistText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { resolveUrl(subPlaylistUrl, it) }
+            .toList()
+        if (segUrls.isEmpty()) return@withContext null
+
+        val sb = StringBuilder()
+        for (segUrl in segUrls) {
+            val segText = httpGet(segUrl, referer) ?: continue
+            sb.append(segText).append('\n')
+        }
+        sb.toString().takeIf { it.contains("-->") }
+    }
+
     private fun fetchHlsReferenceCues(streamUrl: String, referer: String): List<CueInterval> {
         val lower = streamUrl.lowercase()
         if (!lower.contains(".m3u8") && !lower.contains("/playlist/")) return emptyList()
@@ -112,7 +142,11 @@ class AutoSyncAligner {
         return collected.take(120)
     }
 
-    private fun extractHlsSubtitleUri(masterM3u8: String, baseUrl: String): String? {
+    private fun extractHlsSubtitleUri(
+        masterM3u8: String,
+        baseUrl: String,
+        preferEnglishOnly: Boolean = false
+    ): String? {
         val candidates = mutableListOf<Pair<Int, String>>()
         val uriRegex = Regex("""URI=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val langRegex = Regex("""LANGUAGE=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -122,8 +156,10 @@ class AutoSyncAligner {
             if (!line.contains("TYPE=SUBTITLES", ignoreCase = true)) continue
             val uri = uriRegex.find(line)?.groupValues?.getOrNull(1) ?: continue
             val lang = langRegex.find(line)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+            val isEn = lang == "en" || lang == "eng" || lang.startsWith("en-")
+            if (preferEnglishOnly && lang.isNotBlank() && !isEn) continue
             val priority = when {
-                lang == "en" || lang == "eng" || lang.startsWith("en-") -> 100
+                isEn -> 100
                 lang == "ar" || lang == "ara" -> 80
                 else -> 10
             }
