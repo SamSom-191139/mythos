@@ -124,6 +124,15 @@ def _extract_hls_via_httpx_pipe(
             playlist_text = resp.text
             base_url = str(resp.url)
 
+        # Handle fMP4 init segment if present
+        init_url = None
+        for line in playlist_text.splitlines():
+            s = line.strip()
+            if s.startswith("#EXT-X-MAP:") and 'URI="' in s:
+                uri_part = s.split('URI="', 1)[1].split('"', 1)[0]
+                init_url = urljoin(base_url, uri_part)
+                break
+
         seg_urls = [
             urljoin(base_url, line.strip())
             for line in playlist_text.splitlines()
@@ -134,13 +143,17 @@ def _extract_hls_via_httpx_pipe(
 
         tmp_ts = out_wav.with_suffix(".ts")
         with tmp_ts.open("wb") as out_fh:
+            if init_url:
+                init_resp = client.get(init_url)
+                if init_resp.status_code == 200:
+                    out_fh.write(init_resp.content)
             for seg_url in seg_urls:
                 seg_resp = client.get(seg_url)
                 if seg_resp.status_code != 200:
                     return f"HTTP {seg_resp.status_code} fetching segment"
                 data = seg_resp.content
                 # Some anime CDNs prepend a fake PNG/GIF header before the 0x47 MPEG-TS sync byte
-                if data and data[0] != 0x47:
+                if not init_url and data and data[0] != 0x47:
                     sync_idx = data.find(b"\x47", 0, 2048)
                     if sync_idx > 0:
                         data = data[sync_idx:]
@@ -196,8 +209,14 @@ def extract_audio_16k_mono_wav(
     if proc.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 0:
         return
 
-    err_tail = (proc.stderr or "").strip()[-300:] or "empty output"
-    if is_http and (".m3u8" in video_url.lower() or "hls" in err_tail.lower()):
+    full_err = (proc.stderr or "").strip()
+    err_tail = full_err[-300:] or "empty output"
+    if is_http and (
+        ".m3u8" in video_url.lower()
+        or "/playlist/" in video_url.lower()
+        or "hls" in full_err.lower()
+        or "extension" in full_err.lower()
+    ):
         fallback_err = _extract_hls_via_httpx_pipe(ffmpeg_bin, video_url, out_wav, headers)
         if fallback_err is None and out_wav.exists() and out_wav.stat().st_size > 0:
             return
