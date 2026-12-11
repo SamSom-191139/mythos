@@ -128,7 +128,7 @@ fun NativePlayerScreen(
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
     val isAkwamStream = remember(title, streamUrl) {
-        title.contains("Akwam", ignoreCase = true)
+        title.contains("Akwam", ignoreCase = true) || title.contains("Arabic Server", ignoreCase = true)
     }
     var subtitlesEnabled by remember(subtitlesEnabled, isAkwamStream) {
         mutableStateOf(if (isAkwamStream) false else subtitlesEnabled)

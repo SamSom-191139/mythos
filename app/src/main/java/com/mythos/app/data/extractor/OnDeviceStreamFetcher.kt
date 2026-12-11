@@ -84,11 +84,20 @@ class OnDeviceStreamFetcher(context: Context) {
 
         val allResults = (nativeTasks.awaitAll() + pluginTasks.awaitAll())
             .flatten()
-            .distinctBy { it.url }
+            .distinctBy { it.url.trimEnd('/') }
 
-        // Put direct streams first
+        // Put direct streams first, keep Arabic Server label for Akwam, and number others Server 1..N
         withContext(Dispatchers.Default) {
-            allResults.sortedByDescending { it.isDirectStream }
+            var serverIndex = 1
+            allResults
+                .sortedByDescending { it.isDirectStream }
+                .map { cand ->
+                    if (cand.label.startsWith("Arabic Server", ignoreCase = true)) {
+                        cand
+                    } else {
+                        cand.copy(label = "Server ${serverIndex++}")
+                    }
+                }
         }
     }
 
@@ -264,7 +273,7 @@ class OnDeviceStreamFetcher(context: Context) {
                         out.add(
                             StreamCandidate(
                                 url = mediaUrl,
-                                label = "Akwam • $q",
+                                label = "Arabic Server • $q",
                                 referer = wUrl,
                                 isDirectStream = true
                             )
