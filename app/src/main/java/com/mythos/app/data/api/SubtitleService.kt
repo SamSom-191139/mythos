@@ -18,6 +18,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -255,7 +258,8 @@ class SubtitleService {
         videoFps: Float,
         offsetMs: Long,
         isVtt: Boolean = false,
-        openSubtitlesApiKey: String = ""
+        openSubtitlesApiKey: String = "",
+        episode: Int = 0
     ): Uri? = withContext(Dispatchers.IO) {
         val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
             val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
@@ -264,7 +268,8 @@ class SubtitleService {
             subtitleUrl
         }
         val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
-        val rawText = extractSubtitleText(rawBytes)?.removePrefix("\uFEFF") ?: return@withContext null
+        val rawText = extractSubtitleText(rawBytes, episode)?.removePrefix("\uFEFF")?.trim()
+            ?.takeIf { it.contains("-->") } ?: return@withContext null
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
@@ -319,28 +324,115 @@ class SubtitleService {
         }.getOrNull()
     }
 
-    private fun extractSubtitleText(bytes: ByteArray): String? {
-        if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-            return runCatching {
+    private fun extractSubtitleText(bytes: ByteArray, episode: Int = 0): String? {
+        val raw = if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            runCatching {
                 ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-                    var fallback: String? = null
+                    var bestScore = -1
+                    var bestText: String? = null
+                    val epPadded = episode.toString().padStart(2, '0')
+                    val epMatchRegex = if (episode > 0) {
+                        Regex("""(?:e|ep|episode|s\d+e|[-_\s.])0*$episode(?:\D|$)""", RegexOption.IGNORE_CASE)
+                    } else null
+
                     while (true) {
                         val entry = zis.nextEntry ?: break
-                        if (!entry.isDirectory) {
-                            val name = entry.name.lowercase()
-                            if (name.endsWith(".srt") || name.endsWith(".vtt")) {
-                                return@use zis.readBytes().toString(Charsets.UTF_8)
-                            }
-                            if (fallback == null && (name.endsWith(".ass") || name.endsWith(".sub") || name.endsWith(".txt"))) {
-                                fallback = zis.readBytes().toString(Charsets.UTF_8)
-                            }
+                        if (entry.isDirectory) continue
+                        val name = entry.name.lowercase()
+                        val extScore = when {
+                            name.endsWith(".srt") -> 100
+                            name.endsWith(".vtt") -> 90
+                            name.endsWith(".ass") || name.endsWith(".ssa") -> 60
+                            name.endsWith(".sub") || name.endsWith(".txt") -> 20
+                            else -> -1
+                        }
+                        if (extScore < 0) continue
+                        val text = decodeSubtitleBytes(zis.readBytes()).trim()
+                        if (text.isBlank()) continue
+                        var score = extScore
+                        if (epMatchRegex != null && (epMatchRegex.containsMatchIn(name) || name.contains("e$epPadded"))) {
+                            score += 50
+                        }
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestText = text
                         }
                     }
-                    fallback
+                    bestText
                 }
             }.getOrNull()
+        } else {
+            decodeSubtitleBytes(bytes)
+        } ?: return null
+
+        return if (raw.contains("[Script Info]", ignoreCase = true) || raw.contains("Dialogue:", ignoreCase = true)) {
+            convertAssToSrt(raw)
+        } else {
+            raw
         }
-        return bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun decodeSubtitleBytes(bytes: ByteArray): String {
+        if (bytes.size >= 2) {
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+                return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16LE)
+            }
+            if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+                return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16BE)
+            }
+        }
+        val cleanBytes = if (bytes.size >= 3 &&
+            bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+        ) {
+            bytes.copyOfRange(3, bytes.size)
+        } else {
+            bytes
+        }
+        val strictUtf8 = runCatching {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(cleanBytes)).toString()
+        }.getOrNull()
+        if (strictUtf8 != null) return strictUtf8
+
+        return runCatching {
+            cleanBytes.toString(Charset.forName("windows-1256"))
+        }.getOrElse {
+            cleanBytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun convertAssToSrt(assText: String): String {
+        val out = StringBuilder()
+        var idx = 1
+        val assTs = Regex("""(\d+):(\d{2}):(\d{2})\.(\d{2})""")
+        fun toSrtTime(raw: String): String {
+            val m = assTs.find(raw.trim()) ?: return "00:00:00,000"
+            val h = m.groupValues[1].padStart(2, '0')
+            val min = m.groupValues[2]
+            val sec = m.groupValues[3]
+            val ms = (m.groupValues[4].toIntOrNull()?.times(10) ?: 0).toString().padStart(3, '0')
+            return "$h:$min:$sec,$ms"
+        }
+
+        for (line in assText.lineSequence()) {
+            if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
+            val parts = line.substringAfter(":").split(",", limit = 10)
+            if (parts.size < 10) continue
+            val start = toSrtTime(parts[1])
+            val end = toSrtTime(parts[2])
+            val text = parts[9]
+                .replace(Regex("""\{[^}]*\}"""), "")
+                .replace("\\N", "\n")
+                .replace("\\n", "\n")
+                .trim()
+            if (text.isBlank()) continue
+            out.append(idx++).append('\n')
+            out.append(start).append(" --> ").append(end).append('\n')
+            out.append(text).append("\n\n")
+        }
+        return out.toString()
     }
 
     private fun httpGetBytes(url: String): ByteArray? {

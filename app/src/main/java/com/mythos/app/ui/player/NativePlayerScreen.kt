@@ -267,7 +267,8 @@ fun NativePlayerScreen(
                     videoFps = videoFps,
                     offsetMs = 0L,
                     isVtt = opt.isVtt,
-                    openSubtitlesApiKey = openSubtitlesApiKey
+                    openSubtitlesApiKey = openSubtitlesApiKey,
+                    episode = episode
                 )
                 uri?.path?.let { p -> runCatching { File(p).readText(Charsets.UTF_8) }.getOrNull() }
             }
@@ -296,8 +297,15 @@ fun NativePlayerScreen(
             videoFps = videoFps,
             offsetMs = subOffsetMs,
             isVtt = option.isVtt,
-            openSubtitlesApiKey = openSubtitlesApiKey
-        ) ?: return@LaunchedEffect
+            openSubtitlesApiKey = openSubtitlesApiKey,
+            episode = episode
+        )
+        if (localUri == null) {
+            if (selectedSubIndex + 1 < subtitleOptions.size) {
+                selectedSubIndex++
+            }
+            return@LaunchedEffect
+        }
 
         localUri.path?.let { p ->
             runCatching { File(p).readText(Charsets.UTF_8) }.getOrNull()?.let { txt ->
