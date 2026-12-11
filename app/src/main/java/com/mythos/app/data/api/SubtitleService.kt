@@ -34,7 +34,8 @@ data class ArabicSubtitleOption(
     val label: String,
     val isWebRelease: Boolean,
     val fps: Float = 0f,
-    val isVtt: Boolean = false
+    val isVtt: Boolean = false,
+    val isTranslatedFromEn: Boolean = false
 )
 
 @Serializable
@@ -84,6 +85,97 @@ class SubtitleService {
     }
 
     private val subtitleCache = ConcurrentHashMap<String, String>()
+    private val translator = SubtitleTranslator()
+
+    /**
+     * Fetches English subtitles when no Arabic subtitles exist, so they can be
+     * translated to Arabic on the fly while preserving exact timestamps.
+     */
+    suspend fun fetchEnglishSubtitleFallback(
+        tmdbId: Int,
+        mediaType: MediaType,
+        season: Int,
+        episode: Int,
+        tmdbApiKey: String,
+        subdlApiKey: String = "",
+        title: String = ""
+    ): List<ArabicSubtitleOption> = coroutineScope {
+        if (tmdbId <= 0) return@coroutineScope emptyList()
+
+        val osV3En = async(Dispatchers.IO) {
+            if (tmdbApiKey.isBlank()) return@async emptyList()
+            val typePath = if (mediaType == MediaType.TV) "tv" else "movie"
+            val extUrl = "https://api.themoviedb.org/3/$typePath/$tmdbId/external_ids?api_key=${tmdbApiKey.trim()}"
+            val extBody = httpGet(extUrl) ?: return@async emptyList()
+            val imdbId = runCatching { json.decodeFromString<TmdbExternalIds>(extBody).imdbId }
+                .getOrNull()?.takeIf { it.startsWith("tt") } ?: return@async emptyList()
+            val subEndpoint = if (mediaType == MediaType.TV) {
+                "https://opensubtitles-v3.strem.io/subtitles/series/$imdbId:$season:$episode.json"
+            } else {
+                "https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId.json"
+            }
+            val subBody = httpGet(subEndpoint) ?: return@async emptyList()
+            val subs = runCatching { json.decodeFromString<OpenSubtitlesResponse>(subBody).subtitles }
+                .getOrDefault(emptyList())
+            subs.filter {
+                it.url.startsWith("http") &&
+                    (it.lang.equals("eng", ignoreCase = true) || it.lang.equals("en", ignoreCase = true))
+            }.take(3).map { entry ->
+                val rawName = entry.movieReleaseName.ifBlank { entry.subtitleFileName }.ifBlank { "English" }
+                val lower = rawName.lowercase()
+                val isWeb = lower.contains("web") || lower.contains("nf") ||
+                    lower.contains("amzn") || lower.contains("dsnp")
+                ArabicSubtitleOption(
+                    id = "en_${entry.id.ifBlank { entry.url }}",
+                    url = entry.url,
+                    label = "AR (AI) • ${rawName.take(28)}",
+                    isWebRelease = isWeb,
+                    fps = if (entry.fpsMilli > 0) entry.fpsMilli / 1000f else 0f,
+                    isTranslatedFromEn = true
+                )
+            }
+        }
+
+        val subdlEn = async(Dispatchers.IO) {
+            if (subdlApiKey.isBlank()) return@async emptyList()
+            val typeStr = if (mediaType == MediaType.TV) "tv" else "movie"
+            val base = "https://api.subdl.com/api/v1/subtitles?api_key=${subdlApiKey.trim()}&type=$typeStr&languages=EN"
+            val queryUrl = if (mediaType == MediaType.TV) {
+                "$base&tmdb_id=$tmdbId&season_number=$season&episode_number=$episode"
+            } else {
+                "$base&tmdb_id=$tmdbId"
+            }
+            val body = httpGet(queryUrl) ?: return@async emptyList()
+            val out = mutableListOf<ArabicSubtitleOption>()
+            runCatching {
+                val arr = JSONObject(body).optJSONArray("subtitles") ?: return@runCatching
+                for (i in 0 until minOf(2, arr.length())) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val rawPath = obj.optString("url").trim()
+                    if (rawPath.isBlank()) continue
+                    val fullUrl = if (rawPath.startsWith("http")) rawPath else "https://dl.subdl.com$rawPath"
+                    val rel = obj.optString("release_name").ifBlank { obj.optString("name") }.ifBlank { "SubDL EN" }
+                    val low = rel.lowercase()
+                    val isWeb = low.contains("web") || low.contains("nf") || low.contains("amzn")
+                    out.add(
+                        ArabicSubtitleOption(
+                            id = "en_subdl_${fullUrl.hashCode()}",
+                            url = fullUrl,
+                            label = "AR (AI) • ${rel.take(28)}",
+                            isWebRelease = isWeb,
+                            isTranslatedFromEn = true
+                        )
+                    )
+                }
+            }
+            out
+        }
+
+        (osV3En.await() + subdlEn.await())
+            .distinctBy { it.url }
+            .sortedByDescending { it.isWebRelease }
+            .take(3)
+    }
 
     suspend fun fetchArabicSubtitles(
         tmdbId: Int,
@@ -308,22 +400,40 @@ class SubtitleService {
         offsetMs: Long,
         isVtt: Boolean = false,
         openSubtitlesApiKey: String = "",
-        episode: Int = 0
+        episode: Int = 0,
+        geminiApiKey: String = "",
+        translateFromEn: Boolean = false
     ): Uri? = withContext(Dispatchers.IO) {
-        val cacheKey = "$subtitleUrl|$episode"
-        val rawText = subtitleCache[cacheKey] ?: run {
-            val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
-                val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
-                resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null
-            } else {
-                subtitleUrl
-            }
-            val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
-            val extracted = extractSubtitleText(rawBytes, episode)?.removePrefix("\uFEFF")?.trim()
-                ?.takeIf { it.contains("-->") } ?: return@withContext null
-            subtitleCache[cacheKey] = extracted
-            extracted
+        val cacheKey = if (translateFromEn) {
+            "$subtitleUrl|$episode|ar_trans|${geminiApiKey.hashCode()}"
+        } else {
+            "$subtitleUrl|$episode"
         }
+        val rawText = subtitleCache[cacheKey] ?: run {
+            val baseKey = "$subtitleUrl|$episode"
+            val baseExtracted = subtitleCache[baseKey] ?: run {
+                val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
+                    val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
+                    resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null
+                } else {
+                    subtitleUrl
+                }
+                val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
+                val extracted = extractSubtitleText(rawBytes, episode)?.removePrefix("\uFEFF")?.trim()
+                    ?.takeIf { it.contains("-->") } ?: return@withContext null
+                subtitleCache[baseKey] = extracted
+                extracted
+            }
+            if (translateFromEn) {
+                val translated = translator.translateToArabicSrt(baseExtracted, geminiApiKey)
+                    ?: return@withContext null
+                subtitleCache[cacheKey] = translated
+                translated
+            } else {
+                baseExtracted
+            }
+        }
+        val effectiveVtt = isVtt && !translateFromEn
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
@@ -332,9 +442,9 @@ class SubtitleService {
         val synced = if (offsetMs == 0L && scale == 1.0) {
             rawText
         } else {
-            transformTimestamps(rawText, scale, offsetMs, isVtt)
+            transformTimestamps(rawText, scale, offsetMs, effectiveVtt)
         }
-        val ext = if (isVtt) "vtt" else "srt"
+        val ext = if (effectiveVtt) "vtt" else "srt"
         val outFile = File(context.cacheDir, "mythos_ar_${subtitleUrl.hashCode()}_${offsetMs}_${(scale * 1000).toInt()}.$ext")
         outFile.writeText(synced, Charsets.UTF_8)
         Uri.fromFile(outFile)

@@ -31,6 +31,7 @@ class SettingsRepository(private val context: Context) {
         val WYZIE_API_KEY = stringPreferencesKey("wyzie_api_key")
         val SUBDL_API_KEY = stringPreferencesKey("subdl_api_key")
         val OPENSUBTITLES_API_KEY = stringPreferencesKey("opensubtitles_api_key")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val SUBTITLES_ENABLED = booleanPreferencesKey("subtitles_enabled")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val PLUGINS_JSON = stringPreferencesKey("plugins_v6_json")
@@ -52,6 +53,10 @@ class SettingsRepository(private val context: Context) {
 
     val openSubtitlesApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.OPENSUBTITLES_API_KEY].orEmpty()
+    }
+
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.GEMINI_API_KEY].orEmpty()
     }
 
     val subtitlesEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -113,6 +118,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOpenSubtitlesApiKey(apiKey: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.OPENSUBTITLES_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
         }
     }
 

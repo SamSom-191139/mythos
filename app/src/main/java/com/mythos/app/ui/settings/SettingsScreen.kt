@@ -66,6 +66,7 @@ fun SettingsScreen(
     wyzieApiKey: String,
     subdlApiKey: String,
     openSubtitlesApiKey: String,
+    geminiApiKey: String,
     subtitlesEnabled: Boolean,
     onSubtitleEnabledChange: (Boolean) -> Unit,
     defaultLanguage: String,
@@ -74,6 +75,7 @@ fun SettingsScreen(
     onSaveWyzieApiKey: (String) -> Unit,
     onSaveSubdlApiKey: (String) -> Unit,
     onSaveOpenSubtitlesApiKey: (String) -> Unit,
+    onSaveGeminiApiKey: (String) -> Unit,
     onSelectDefaultLanguage: (String) -> Unit,
     onUpsertPlugin: (MythosPlugin) -> Unit,
     onUpsertPlugins: (List<MythosPlugin>) -> Unit,
@@ -207,6 +209,7 @@ fun SettingsScreen(
                     SubtitleApiKeyEntry("Wyzie", wyzieApiKey, onSaveWyzieApiKey)
                     SubtitleApiKeyEntry("SubDL", subdlApiKey, onSaveSubdlApiKey)
                     SubtitleApiKeyEntry("OpenSubtitles.com", openSubtitlesApiKey, onSaveOpenSubtitlesApiKey)
+                    SubtitleApiKeyEntry("Gemini AI (EN→AR Translator)", geminiApiKey, onSaveGeminiApiKey)
                 }
             }
         }

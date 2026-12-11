@@ -99,6 +99,7 @@ fun MythosNavGraph(
     val wyzieApiKey by settingsRepository.wyzieApiKeyFlow.collectAsState(initial = "")
     val subdlApiKey by settingsRepository.subdlApiKeyFlow.collectAsState(initial = "")
     val openSubtitlesApiKey by settingsRepository.openSubtitlesApiKeyFlow.collectAsState(initial = "")
+    val geminiApiKey by settingsRepository.geminiApiKeyFlow.collectAsState(initial = "")
     val subtitlesEnabled by settingsRepository.subtitlesEnabledFlow.collectAsState(initial = true)
     val defaultLanguage by settingsRepository.defaultLanguageFlow.collectAsState(initial = "en")
     val plugins by settingsRepository.pluginsFlow.collectAsState(initial = emptyList())
@@ -200,6 +201,7 @@ fun MythosNavGraph(
                     wyzieApiKey = wyzieApiKey,
                     subdlApiKey = subdlApiKey,
                     openSubtitlesApiKey = openSubtitlesApiKey,
+                    geminiApiKey = geminiApiKey,
                     subtitlesEnabled = subtitlesEnabled,
                     onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     defaultLanguage = defaultLanguage,
@@ -208,6 +210,7 @@ fun MythosNavGraph(
                     onSaveWyzieApiKey = { key -> scope.launch { settingsRepository.setWyzieApiKey(key) } },
                     onSaveSubdlApiKey = { key -> scope.launch { settingsRepository.setSubdlApiKey(key) } },
                     onSaveOpenSubtitlesApiKey = { key -> scope.launch { settingsRepository.setOpenSubtitlesApiKey(key) } },
+                    onSaveGeminiApiKey = { key -> scope.launch { settingsRepository.setGeminiApiKey(key) } },
                     onSelectDefaultLanguage = { lang ->
                         scope.launch { settingsRepository.setDefaultLanguage(lang) }
                     },
@@ -260,6 +263,7 @@ fun MythosNavGraph(
                     wyzieApiKey = wyzieApiKey,
                     subdlApiKey = subdlApiKey,
                     openSubtitlesApiKey = openSubtitlesApiKey,
+                    geminiApiKey = geminiApiKey,
                     subtitlesEnabled = subtitlesEnabled,
                     onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     availableCandidates = allSessionCandidates,

@@ -103,6 +103,7 @@ fun NativePlayerScreen(
     wyzieApiKey: String = "",
     subdlApiKey: String = "",
     openSubtitlesApiKey: String = "",
+    geminiApiKey: String = "",
     subtitlesEnabled: Boolean = true,
     onSubtitleEnabledChange: (Boolean) -> Unit = {},
     availableCandidates: List<StreamCandidate> = emptyList(),
@@ -257,8 +258,20 @@ fun NativePlayerScreen(
                 title = title
             )
         }
-        val deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode)
-        if (!isAkwamStream && isHlsStream && deduped.size > 1) {
+        var deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode)
+        if (deduped.isEmpty() && !isAkwamStream && tmdbId > 0) {
+            val enFallback = subtitleService.fetchEnglishSubtitleFallback(
+                tmdbId = tmdbId,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                tmdbApiKey = tmdbApiKey,
+                subdlApiKey = subdlApiKey,
+                title = title
+            )
+            deduped = subtitleService.filterValidSubtitles(enFallback, episode)
+        }
+        if (!isAkwamStream && isHlsStream && deduped.size > 1 && !deduped.first().isTranslatedFromEn) {
             val best = autoSyncAligner.findBestMatchingSubtitle(streamUrl, referer, deduped) { opt ->
                 val uri = subtitleService.downloadAndSyncSrt(
                     context = context,
@@ -298,7 +311,9 @@ fun NativePlayerScreen(
             offsetMs = subOffsetMs,
             isVtt = option.isVtt,
             openSubtitlesApiKey = openSubtitlesApiKey,
-            episode = episode
+            episode = episode,
+            geminiApiKey = geminiApiKey,
+            translateFromEn = option.isTranslatedFromEn
         )
         if (localUri == null) {
             if (selectedSubIndex + 1 < subtitleOptions.size) {
@@ -329,7 +344,7 @@ fun NativePlayerScreen(
             }
         }
 
-        val mime = if (option.isVtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+        val mime = if (option.isVtt && !option.isTranslatedFromEn) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
         val subConfig = MediaItem.SubtitleConfiguration.Builder(localUri)
             .setMimeType(mime)
             .setLanguage("ar")
