@@ -156,7 +156,9 @@ def translate_cues_to_arabic(
         if groq_key:
             oai_key = groq_key
             oai_base = "https://api.groq.com/openai/v1"
-            oai_model = os.getenv("GROQ_LLM_MODEL", "llama-3.3-70b-versatile").strip()
+            oai_model = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b").strip()
+            if oai_model == "llama-3.3-70b-versatile":
+                oai_model = "openai/gpt-oss-120b"
 
     translated_map: Dict[int, str] = {}
 
@@ -169,7 +171,9 @@ def translate_cues_to_arabic(
                     res = _translate_batch_gemini(client, chunk, ctx, gem_key, gem_model)
                 if res is None and oai_key:
                     res = _translate_batch_openai(client, chunk, ctx, oai_key, oai_base, oai_model)
-                if res is None and not gem_key and not oai_key:
+                    if res is None and "api.groq.com" in oai_base and oai_model != "openai/gpt-oss-20b":
+                        res = _translate_batch_openai(client, chunk, ctx, oai_key, oai_base, "openai/gpt-oss-20b")
+                if res is None:
                     res = _translate_batch_google_free(client, chunk)
                 if res is not None and set(res.keys()) == set(expected):
                     translated_map.update(res)
