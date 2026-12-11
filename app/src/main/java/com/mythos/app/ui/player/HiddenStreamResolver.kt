@@ -63,7 +63,7 @@ fun HiddenStreamResolver(
 
     val currentCandidate = candidates.getOrNull(candidateIndex)
 
-    LaunchedEffect(candidateIndex, candidates, resolved) {
+    LaunchedEffect(candidateIndex, candidates, resolved, webViewRef) {
         if (resolved) return@LaunchedEffect
         if (currentCandidate == null) {
             hasFailed = true
@@ -74,13 +74,14 @@ fun HiddenStreamResolver(
             onResolved(currentCandidate.url, currentCandidate.referer, currentCandidate.label)
             return@LaunchedEffect
         }
+        val wv = webViewRef ?: return@LaunchedEffect
         followedIframeUrl = null
         val headers = if (currentCandidate.referer.isNotBlank()) {
             mapOf("Referer" to currentCandidate.referer)
         } else {
             emptyMap()
         }
-        webViewRef?.loadUrl(currentCandidate.url, headers)
+        wv.loadUrl(currentCandidate.url, headers)
         delay(18_000)
         if (!resolved) {
             if (candidateIndex + 1 < candidates.size) {
@@ -144,11 +145,7 @@ fun HiddenStreamResolver(
                             errorResponse: WebResourceResponse?
                         ) {
                             super.onReceivedHttpError(view, request, errorResponse)
-                            val candidateHost = candidates.getOrNull(candidateIndex)
-                                ?.url?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }
-                            val isCandidateRequest = request?.isForMainFrame == true ||
-                                request?.url?.host == candidateHost
-                            if (errorResponse?.statusCode == 429 && isCandidateRequest) {
+                            if (errorResponse?.statusCode == 429 && request?.isForMainFrame == true) {
                                 view?.post {
                                     if (resolved) return@post
                                     if (candidateIndex + 1 < candidates.size) {
