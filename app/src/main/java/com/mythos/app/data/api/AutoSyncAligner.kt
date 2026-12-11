@@ -22,6 +22,12 @@ sealed interface AutoSyncResult {
     data object LowConfidence : AutoSyncResult
 }
 
+data class BestSubtitleMatch(
+    val index: Int,
+    val offsetMs: Long,
+    val matchedCues: Int
+)
+
 /**
  * Aligns an external Arabic subtitle track against an embedded reference subtitle track
  * (such as HLS `#EXT-X-MEDIA:TYPE=SUBTITLES` WebVTT tracks) using cue duration and
@@ -33,6 +39,34 @@ class AutoSyncAligner {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    suspend fun findBestMatchingSubtitle(
+        streamUrl: String,
+        referer: String,
+        options: List<ArabicSubtitleOption>,
+        downloadText: suspend (ArabicSubtitleOption) -> String?
+    ): BestSubtitleMatch? = withContext(Dispatchers.IO) {
+        if (options.isEmpty()) return@withContext null
+        val refCues = fetchHlsReferenceCues(streamUrl, referer)
+        if (refCues.isEmpty()) return@withContext null
+
+        var best: BestSubtitleMatch? = null
+        for ((idx, opt) in options.take(4).withIndex()) {
+            val txt = downloadText(opt) ?: continue
+            val cues = parseCueIntervals(txt)
+            val res = computeOptimalOffset(refCues, cues)
+            if (res is AutoSyncResult.Aligned) {
+                val candidate = BestSubtitleMatch(idx, res.offsetMs, res.matchedCues)
+                if (best == null ||
+                    candidate.matchedCues > best.matchedCues ||
+                    (candidate.matchedCues == best.matchedCues && abs(candidate.offsetMs) < abs(best.offsetMs))
+                ) {
+                    best = candidate
+                }
+            }
+        }
+        best
+    }
 
     suspend fun alignWithStreamReference(
         streamUrl: String,

@@ -127,7 +127,12 @@ fun NativePlayerScreen(
     var subOffsetMs by remember { mutableLongStateOf(0L) }
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
-    var subtitlesEnabled by remember(subtitlesEnabled) { mutableStateOf(subtitlesEnabled) }
+    val isAkwamStream = remember(title, streamUrl) {
+        title.contains("Akwam", ignoreCase = true)
+    }
+    var subtitlesEnabled by remember(subtitlesEnabled, isAkwamStream) {
+        mutableStateOf(if (isAkwamStream) false else subtitlesEnabled)
+    }
     var showSubStyleMenu by remember { mutableStateOf(false) }
     var subStyleIndex by remember { mutableIntStateOf(0) }
     var subFontSizeSp by remember { mutableFloatStateOf(20f) }
@@ -252,7 +257,28 @@ fun NativePlayerScreen(
                 title = title
             )
         }
-        subtitleOptions = list.distinctBy { it.url }
+        val deduped = list.distinctBy { it.url }
+        if (!isAkwamStream && isHlsStream && deduped.size > 1) {
+            val best = autoSyncAligner.findBestMatchingSubtitle(streamUrl, referer, deduped) { opt ->
+                val uri = subtitleService.downloadAndSyncSrt(
+                    context = context,
+                    subtitleUrl = opt.url,
+                    subtitleFps = opt.fps,
+                    videoFps = videoFps,
+                    offsetMs = 0L,
+                    isVtt = opt.isVtt,
+                    openSubtitlesApiKey = openSubtitlesApiKey
+                )
+                uri?.path?.let { p -> runCatching { File(p).readText(Charsets.UTF_8) }.getOrNull() }
+            }
+            if (best != null) {
+                selectedSubIndex = best.index
+                subOffsetMs = best.offsetMs
+                autoSyncedSubUrl = deduped[best.index].url
+                autoSyncLabel = if (best.offsetMs == 0L) "In Sync" else String.format(Locale.US, "Synced %+.1fs", best.offsetMs / 1000.0)
+            }
+        }
+        subtitleOptions = deduped
     }
 
     LaunchedEffect(subtitlesEnabled, exoPlayer) {
