@@ -64,10 +64,16 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     tmdbApiKey: String,
     wyzieApiKey: String,
+    subdlApiKey: String,
+    openSubtitlesApiKey: String,
+    subtitlesEnabled: Boolean,
+    onSubtitleEnabledChange: (Boolean) -> Unit,
     defaultLanguage: String,
     plugins: List<MythosPlugin>,
     onSaveApiKey: (String) -> Unit,
     onSaveWyzieApiKey: (String) -> Unit,
+    onSaveSubdlApiKey: (String) -> Unit,
+    onSaveOpenSubtitlesApiKey: (String) -> Unit,
     onSelectDefaultLanguage: (String) -> Unit,
     onUpsertPlugin: (MythosPlugin) -> Unit,
     onUpsertPlugins: (List<MythosPlugin>) -> Unit,
@@ -83,8 +89,6 @@ fun SettingsScreen(
     var apiKeyInput by remember(tmdbApiKey) { mutableStateOf(tmdbApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var apiKeySavedNotice by remember { mutableStateOf(false) }
-    var wyzieKeyInput by remember(wyzieApiKey) { mutableStateOf(wyzieApiKey) }
-    var wyzieSavedNotice by remember { mutableStateOf(false) }
     var pluginUrlInput by remember { mutableStateOf("") }
     var pluginInstallStatus by remember { mutableStateOf<String?>(null) }
     var isInstallingPlugin by remember { mutableStateOf(false) }
@@ -178,7 +182,7 @@ fun SettingsScreen(
             }
         }
 
-        // Wyzie Arabic Subtitles API Key Section (Optional)
+        // Subtitle controls and provider keys
         item {
             Surface(
                 color = DarkSlate,
@@ -189,56 +193,20 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = "Wyzie Subtitles Key (Optional)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Adds Wyzie Arabic subtitles alongside OpenSubtitles v3. Claim a free key at sub.wyzie.io/redeem.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = wyzieKeyInput,
-                        onValueChange = {
-                            wyzieKeyInput = it
-                            wyzieSavedNotice = false
-                        },
-                        singleLine = true,
-                        label = { Text("Wyzie API Key") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ElectricViolet,
-                            unfocusedBorderColor = OutlineSubtle,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (wyzieSavedNotice) {
-                            Text(
-                                text = "Wyzie Key saved",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = SoftCyan
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.width(1.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Arabic subtitles", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text("Search configured services for Arabic subtitles", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
-                        Button(
-                            onClick = {
-                                onSaveWyzieApiKey(wyzieKeyInput)
-                                wyzieSavedNotice = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
-                        ) {
-                            Text("Save Wyzie Key")
-                        }
+                        Switch(checked = subtitlesEnabled, onCheckedChange = onSubtitleEnabledChange)
                     }
+                    SubtitleApiKeyEntry("Wyzie", wyzieApiKey, onSaveWyzieApiKey)
+                    SubtitleApiKeyEntry("SubDL", subdlApiKey, onSaveSubdlApiKey)
+                    SubtitleApiKeyEntry("OpenSubtitles.com", openSubtitlesApiKey, onSaveOpenSubtitlesApiKey)
                 }
             }
         }
@@ -459,5 +427,45 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubtitleApiKeyEntry(
+    provider: String,
+    savedKey: String,
+    onSave: (String) -> Unit
+) {
+    var keyInput by remember(provider, savedKey) { mutableStateOf(savedKey) }
+    var savedNotice by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = keyInput,
+        onValueChange = { keyInput = it; savedNotice = false },
+        singleLine = true,
+        label = { Text("$provider API Key") },
+        visualTransformation = PasswordVisualTransformation(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = ElectricViolet,
+            unfocusedBorderColor = OutlineSubtle,
+            focusedTextColor = TextPrimary,
+            unfocusedTextColor = TextPrimary
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = if (savedNotice) "$provider key saved" else "Optional • used for Arabic subtitle search",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (savedNotice) SoftCyan else TextSecondary
+        )
+        Button(
+            onClick = { onSave(keyInput); savedNotice = true },
+            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
+        ) { Text("Save") }
     }
 }

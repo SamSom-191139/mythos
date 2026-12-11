@@ -138,6 +138,28 @@ fun HiddenStreamResolver(
                     addJavascriptInterface(jsBridge, "MythosResolver")
 
                     webViewClient = object : WebViewClient() {
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            errorResponse: WebResourceResponse?
+                        ) {
+                            super.onReceivedHttpError(view, request, errorResponse)
+                            val candidateHost = candidates.getOrNull(candidateIndex)
+                                ?.url?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }
+                            val isCandidateRequest = request?.isForMainFrame == true ||
+                                request?.url?.host == candidateHost
+                            if (errorResponse?.statusCode == 429 && isCandidateRequest) {
+                                view?.post {
+                                    if (resolved) return@post
+                                    if (candidateIndex + 1 < candidates.size) {
+                                        candidateIndex++
+                                    } else {
+                                        hasFailed = true
+                                    }
+                                }
+                            }
+                        }
+
                         override fun shouldInterceptRequest(
                             view: WebView?,
                             request: WebResourceRequest?

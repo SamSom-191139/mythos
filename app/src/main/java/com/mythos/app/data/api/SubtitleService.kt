@@ -10,11 +10,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 
 data class ArabicSubtitleOption(
     val id: String,
@@ -77,7 +83,10 @@ class SubtitleService {
         season: Int,
         episode: Int,
         tmdbApiKey: String,
-        wyzieApiKey: String = ""
+        wyzieApiKey: String = "",
+        subdlApiKey: String = "",
+        openSubtitlesApiKey: String = "",
+        title: String = ""
     ): List<ArabicSubtitleOption> = coroutineScope {
         if (tmdbId <= 0) return@coroutineScope emptyList()
 
@@ -145,7 +154,97 @@ class SubtitleService {
             }
         }
 
-        val combined = wyzieDeferred.await() + openSubsDeferred.await()
+        val subdlDeferred = async(Dispatchers.IO) {
+            if (subdlApiKey.isBlank()) return@async emptyList()
+            val typeStr = if (mediaType == MediaType.TV) "tv" else "movie"
+            val url = buildString {
+                append("https://api.subdl.com/api/v1/subtitles?api_key=${subdlApiKey.trim()}")
+                append("&tmdb_id=$tmdbId&type=$typeStr&languages=AR")
+                if (mediaType == MediaType.TV) {
+                    append("&season_number=$season&episode_number=$episode")
+                }
+            }
+            val body = httpGet(url) ?: return@async emptyList()
+            val out = mutableListOf<ArabicSubtitleOption>()
+            runCatching {
+                val arr = JSONObject(body).optJSONArray("subtitles") ?: return@runCatching
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val rawPath = obj.optString("url").trim()
+                    if (rawPath.isBlank()) continue
+                    val fullUrl = if (rawPath.startsWith("http")) rawPath else "https://dl.subdl.com$rawPath"
+                    val rel = obj.optString("release_name").ifBlank { obj.optString("name") }.ifBlank { "SubDL Arabic" }
+                    val low = rel.lowercase()
+                    val isWeb = low.contains("web") || low.contains("nf") || low.contains("amzn") || low.contains("dsnp")
+                    out.add(
+                        ArabicSubtitleOption(
+                            id = "subdl_$i",
+                            url = fullUrl,
+                            label = "SubDL • ${rel.take(32)}",
+                            isWebRelease = isWeb
+                        )
+                    )
+                }
+            }
+            out
+        }
+
+        val osComDeferred = async(Dispatchers.IO) {
+            if (openSubtitlesApiKey.isBlank()) return@async emptyList()
+            val headers = mapOf(
+                "Api-Key" to openSubtitlesApiKey.trim(),
+                "User-Agent" to "Mythos v1.0",
+                "Accept" to "application/json"
+            )
+            val type = if (mediaType == MediaType.TV) "episode" else "movie"
+            val baseUrl = "https://api.opensubtitles.com/api/v1/subtitles".toHttpUrl()
+            suspend fun search(queryByTitle: Boolean): List<ArabicSubtitleOption> {
+                val url = baseUrl.newBuilder()
+                    .addQueryParameter("languages", "ar")
+                    .addQueryParameter("type", type)
+                    .apply {
+                        if (queryByTitle) addQueryParameter("query", title.trim())
+                        else addQueryParameter("tmdb_id", tmdbId.toString())
+                        if (mediaType == MediaType.TV) {
+                            addQueryParameter("season_number", season.toString())
+                            addQueryParameter("episode_number", episode.toString())
+                        }
+                    }
+                    .build()
+                val body = httpGetWithHeaders(url.toString(), headers) ?: return emptyList()
+                val out = mutableListOf<ArabicSubtitleOption>()
+                runCatching {
+                    val arr = JSONObject(body).optJSONArray("data") ?: return@runCatching
+                    for (i in 0 until arr.length()) {
+                        val attr = arr.optJSONObject(i)?.optJSONObject("attributes") ?: continue
+                        val language = attr.optString("language")
+                        if (language.isNotBlank() && !language.equals("ar", true) && !language.equals("ara", true)) continue
+                        val files = attr.optJSONArray("files") ?: continue
+                        val file = files.optJSONObject(0) ?: continue
+                        val fileId = file.optLong("file_id", 0L)
+                        if (fileId <= 0L) continue
+                        val rel = attr.optString("release").ifBlank {
+                            file.optString("file_name")
+                        }.ifBlank { "Arabic subtitle" }
+                        val lower = rel.lowercase()
+                        val webRelease = lower.contains("web") || lower.contains("nf") ||
+                            lower.contains("amzn") || lower.contains("dsnp")
+                        out += ArabicSubtitleOption(
+                            id = "oscom_$fileId",
+                            url = "oscom:$fileId",
+                            label = "OpenSubtitles • ${rel.take(32)}",
+                            isWebRelease = webRelease,
+                            fps = attr.optDouble("fps", 0.0).toFloat()
+                        )
+                    }
+                }
+                return out
+            }
+            val byTmdb = search(queryByTitle = false)
+            if (byTmdb.isNotEmpty() || title.isBlank()) byTmdb else search(queryByTitle = true)
+        }
+
+        val combined = wyzieDeferred.await() + subdlDeferred.await() + osComDeferred.await() + openSubsDeferred.await()
         combined.distinctBy { it.url }.sortedByDescending { it.isWebRelease }
     }
 
@@ -155,9 +254,17 @@ class SubtitleService {
         subtitleFps: Float,
         videoFps: Float,
         offsetMs: Long,
-        isVtt: Boolean = false
+        isVtt: Boolean = false,
+        openSubtitlesApiKey: String = ""
     ): Uri? = withContext(Dispatchers.IO) {
-        val rawText = httpGet(subtitleUrl)?.removePrefix("\uFEFF") ?: return@withContext null
+        val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
+            val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
+            resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null
+        } else {
+            subtitleUrl
+        }
+        val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
+        val rawText = extractSubtitleText(rawBytes)?.removePrefix("\uFEFF") ?: return@withContext null
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
@@ -190,6 +297,72 @@ class SubtitleService {
             val nms = totalMs % 1000L
             String.format(Locale.US, "%02d:%02d:%02d%c%03d", nh, nm, ns, sep, nms)
         }
+    }
+
+    private fun resolveOpenSubtitlesComLink(fileId: Long, apiKey: String): String? {
+        if (apiKey.isBlank()) return null
+        return runCatching {
+            val body = JSONObject().put("file_id", fileId).toString()
+                .toRequestBody("application/json".toMediaType())
+            val req = Request.Builder()
+                .url("https://api.opensubtitles.com/api/v1/download")
+                .header("Api-Key", apiKey.trim())
+                .header("User-Agent", "Mythos v1.0")
+                .header("Accept", "application/json")
+                .post(body)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val jsonStr = resp.body?.string().orEmpty()
+                JSONObject(jsonStr).optString("link").takeIf { it.startsWith("http") }
+            }
+        }.getOrNull()
+    }
+
+    private fun extractSubtitleText(bytes: ByteArray): String? {
+        if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            return runCatching {
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                    var fallback: String? = null
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        if (!entry.isDirectory) {
+                            val name = entry.name.lowercase()
+                            if (name.endsWith(".srt") || name.endsWith(".vtt")) {
+                                return@use zis.readBytes().toString(Charsets.UTF_8)
+                            }
+                            if (fallback == null && (name.endsWith(".ass") || name.endsWith(".sub") || name.endsWith(".txt"))) {
+                                fallback = zis.readBytes().toString(Charsets.UTF_8)
+                            }
+                        }
+                    }
+                    fallback
+                }
+            }.getOrNull()
+        }
+        return bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun httpGetBytes(url: String): ByteArray? {
+        return runCatching {
+            val req = Request.Builder().url(url).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.bytes() else null
+            }
+        }.getOrNull()
+    }
+
+    private fun httpGetWithHeaders(url: String, headers: Map<String, String>): String? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        }.getOrNull()
     }
 
     private fun httpGet(url: String): String? {

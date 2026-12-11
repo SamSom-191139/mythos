@@ -97,6 +97,9 @@ fun MythosNavGraph(
     val exploreState by homeViewModel.exploreState.collectAsState()
     val tmdbApiKey by settingsRepository.tmdbApiKeyFlow.collectAsState(initial = "")
     val wyzieApiKey by settingsRepository.wyzieApiKeyFlow.collectAsState(initial = "")
+    val subdlApiKey by settingsRepository.subdlApiKeyFlow.collectAsState(initial = "")
+    val openSubtitlesApiKey by settingsRepository.openSubtitlesApiKeyFlow.collectAsState(initial = "")
+    val subtitlesEnabled by settingsRepository.subtitlesEnabledFlow.collectAsState(initial = true)
     val defaultLanguage by settingsRepository.defaultLanguageFlow.collectAsState(initial = "en")
     val plugins by settingsRepository.pluginsFlow.collectAsState(initial = emptyList())
     val watchlist by settingsRepository.watchlistFlow.collectAsState(initial = emptyList())
@@ -108,6 +111,7 @@ fun MythosNavGraph(
     var activeStreamTitle by remember { mutableStateOf("") }
     var pendingCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
     var allSessionCandidates by remember { mutableStateOf<List<StreamCandidate>>(emptyList()) }
+    var failedSessionSourceUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingTitle by remember { mutableStateOf("") }
     var pendingTmdbId by remember { mutableIntStateOf(0) }
     var pendingMediaType by remember { mutableStateOf(MediaType.MOVIE) }
@@ -194,10 +198,16 @@ fun MythosNavGraph(
                 SettingsScreen(
                     tmdbApiKey = tmdbApiKey,
                     wyzieApiKey = wyzieApiKey,
+                    subdlApiKey = subdlApiKey,
+                    openSubtitlesApiKey = openSubtitlesApiKey,
+                    subtitlesEnabled = subtitlesEnabled,
+                    onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     defaultLanguage = defaultLanguage,
                     plugins = plugins,
                     onSaveApiKey = { key -> scope.launch { settingsRepository.setTmdbApiKey(key) } },
                     onSaveWyzieApiKey = { key -> scope.launch { settingsRepository.setWyzieApiKey(key) } },
+                    onSaveSubdlApiKey = { key -> scope.launch { settingsRepository.setSubdlApiKey(key) } },
+                    onSaveOpenSubtitlesApiKey = { key -> scope.launch { settingsRepository.setOpenSubtitlesApiKey(key) } },
                     onSelectDefaultLanguage = { lang ->
                         scope.launch { settingsRepository.setDefaultLanguage(lang) }
                     },
@@ -248,15 +258,23 @@ fun MythosNavGraph(
                     episode = pendingEpisode,
                     tmdbApiKey = tmdbApiKey,
                     wyzieApiKey = wyzieApiKey,
+                    subdlApiKey = subdlApiKey,
+                    openSubtitlesApiKey = openSubtitlesApiKey,
+                    subtitlesEnabled = subtitlesEnabled,
+                    onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     availableCandidates = allSessionCandidates,
-                    onSelectCandidate = { cand ->
+                    initialFailedSourceUrls = failedSessionSourceUrls,
+                    onSelectCandidate = { cand, failedSourceUrls ->
+                        failedSessionSourceUrls = failedSourceUrls
                         pendingEmbeddedSubUrl = cand.subtitleUrl
                         if (cand.isDirectStream) {
                             activeStreamUrl = cand.url
                             activeStreamReferer = cand.referer
                             activeStreamTitle = "${activeMedia?.title ?: pendingTitle} • ${cand.label}"
                         } else {
-                            pendingCandidates = listOf(cand) + allSessionCandidates.filterNot { it.url == cand.url }
+                            pendingCandidates = listOf(cand) + allSessionCandidates.filterNot {
+                                it.url == cand.url || it.url in failedSourceUrls
+                            }
                             val epLabel = if (pendingMediaType == MediaType.TV) " S${pendingSeason}E$pendingEpisode" else ""
                             pendingTitle = "${activeMedia?.title ?: pendingTitle.substringBefore(" S")}$epLabel"
                             navController.navigate("resolver") {
@@ -278,6 +296,7 @@ fun MythosNavGraph(
                             )
                             if (nextCandidates.isNotEmpty()) {
                                 allSessionCandidates = nextCandidates
+                                failedSessionSourceUrls = emptySet()
                                 val first = nextCandidates.first()
                                 pendingEmbeddedSubUrl = first.subtitleUrl
                                 if (first.isDirectStream) {
@@ -319,6 +338,7 @@ fun MythosNavGraph(
                 pendingSeason = season
                 pendingEpisode = episode
                 allSessionCandidates = allCandidates
+                failedSessionSourceUrls = emptySet()
                 pendingEmbeddedSubUrl = selected.subtitleUrl
                 val epLabel = if (item.mediaType == MediaType.TV) " S${season}E$episode" else ""
                 if (selected.isDirectStream) {

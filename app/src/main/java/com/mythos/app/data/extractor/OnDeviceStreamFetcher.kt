@@ -334,23 +334,41 @@ class OnDeviceStreamFetcher(context: Context) {
     private fun String.includesWord(word: String): Boolean = contains(word)
 
     private fun httpGet(url: String, referer: String, origin: String = ""): String? {
-        return runCatching {
-            val safeUrl = encodeNonAsciiUrl(url)
-            val safeReferer = encodeNonAsciiUrl(referer)
-            val req = Request.Builder()
-                .url(safeUrl)
-                .header("User-Agent", ua)
-                .header("Accept", "application/json, text/html, */*")
-                .apply {
-                    if (safeReferer.isNotBlank()) header("Referer", safeReferer)
-                    if (origin.isNotBlank()) header("Origin", origin)
-                }
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() else null
+        val safeUrl = encodeNonAsciiUrl(url)
+        val safeReferer = encodeNonAsciiUrl(referer)
+        val request = Request.Builder()
+            .url(safeUrl)
+            .header("User-Agent", ua)
+            .header("Accept", "application/json, text/html, */*")
+            .apply {
+                if (safeReferer.isNotBlank()) header("Referer", safeReferer)
+                if (origin.isNotBlank()) header("Origin", origin)
             }
-        }.getOrNull()
+            .get()
+            .build()
+
+        for (attempt in 0..1) {
+            var retryDelayMs = 0L
+            val body = runCatching {
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) return response.body?.string()
+                    if (response.code == 429 && attempt == 0) {
+                        val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                        retryDelayMs = if (retryAfter == null) 1_000L else retryAfter * 1_000L
+                    }
+                    null
+                }
+            }.getOrNull()
+            if (body != null) return body
+            if (retryDelayMs <= 0L || retryDelayMs > 5_000L) return null
+            try {
+                Thread.sleep(retryDelayMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
+        }
+        return null
     }
 
     private fun encodeNonAsciiUrl(raw: String): String {

@@ -78,7 +78,7 @@ object ProviderConfig {
         WebProvider(
             id = "provider_egydead",
             name = "EgyDead",
-            searchUrlTemplate = "https://tv11.egydead.live/?s={query}",
+            searchUrlTemplate = "https://tv11.egydead.live/h2/?s={query}",
             supportedLanguages = listOf("ar", "en"),
             category = ProviderCategory.MOVIES_TV,
             priority = 3

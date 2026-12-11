@@ -96,8 +96,13 @@ fun NativePlayerScreen(
     episode: Int = 1,
     tmdbApiKey: String = "",
     wyzieApiKey: String = "",
+    subdlApiKey: String = "",
+    openSubtitlesApiKey: String = "",
+    subtitlesEnabled: Boolean = true,
+    onSubtitleEnabledChange: (Boolean) -> Unit = {},
     availableCandidates: List<StreamCandidate> = emptyList(),
-    onSelectCandidate: ((StreamCandidate) -> Unit)? = null,
+    initialFailedSourceUrls: Set<String> = emptySet(),
+    onSelectCandidate: ((StreamCandidate, Set<String>) -> Unit)? = null,
     onNextEpisode: (() -> Unit)? = null,
     onBack: () -> Unit,
     onOpenInWebFallback: (() -> Unit)? = null
@@ -106,11 +111,13 @@ fun NativePlayerScreen(
     val activity = context as? Activity
     val subtitleService = remember { SubtitleService() }
     var playerError by remember { mutableStateOf<String?>(null) }
+    var failedSourceUrls by remember(availableCandidates) { mutableStateOf(initialFailedSourceUrls) }
     var subtitleOptions by remember { mutableStateOf<List<ArabicSubtitleOption>>(emptyList()) }
     var selectedSubIndex by remember { mutableIntStateOf(0) }
     var subOffsetMs by remember { mutableLongStateOf(0L) }
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
+    var subtitlesEnabled by remember(subtitlesEnabled) { mutableStateOf(subtitlesEnabled) }
     var showSubStyleMenu by remember { mutableStateOf(false) }
     var subStyleIndex by remember { mutableIntStateOf(0) }
     var subFontSizeSp by remember { mutableFloatStateOf(20f) }
@@ -210,7 +217,7 @@ fun NativePlayerScreen(
             }
     }
 
-    LaunchedEffect(tmdbId, season, episode, tmdbApiKey, wyzieApiKey, embeddedSubtitleUrl) {
+    LaunchedEffect(tmdbId, season, episode, tmdbApiKey, wyzieApiKey, subdlApiKey, openSubtitlesApiKey, embeddedSubtitleUrl) {
         val list = mutableListOf<ArabicSubtitleOption>()
         if (embeddedSubtitleUrl.isNotBlank()) {
             list.add(
@@ -222,17 +229,26 @@ fun NativePlayerScreen(
                 )
             )
         }
-        if (tmdbId > 0 && (tmdbApiKey.isNotBlank() || wyzieApiKey.isNotBlank())) {
+        if (tmdbId > 0 && (tmdbApiKey.isNotBlank() || wyzieApiKey.isNotBlank() || subdlApiKey.isNotBlank() || openSubtitlesApiKey.isNotBlank())) {
             list += subtitleService.fetchArabicSubtitles(
                 tmdbId = tmdbId,
                 mediaType = mediaType,
                 season = season,
                 episode = episode,
                 tmdbApiKey = tmdbApiKey,
-                wyzieApiKey = wyzieApiKey
+                wyzieApiKey = wyzieApiKey,
+                subdlApiKey = subdlApiKey,
+                openSubtitlesApiKey = openSubtitlesApiKey,
+                title = title
             )
         }
         subtitleOptions = list.distinctBy { it.url }
+    }
+
+    LaunchedEffect(subtitlesEnabled, exoPlayer) {
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+            .build()
     }
 
     LaunchedEffect(subtitleOptions, selectedSubIndex, subOffsetMs, videoFps) {
@@ -243,7 +259,8 @@ fun NativePlayerScreen(
             subtitleFps = option.fps,
             videoFps = videoFps,
             offsetMs = subOffsetMs,
-            isVtt = option.isVtt
+            isVtt = option.isVtt,
+            openSubtitlesApiKey = openSubtitlesApiKey
         ) ?: return@LaunchedEffect
 
         val mime = if (option.isVtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
@@ -261,11 +278,31 @@ fun NativePlayerScreen(
         exoPlayer.prepare()
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, availableCandidates, title, onSelectCandidate, failedSourceUrls) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val rootCause = generateSequence<Throwable>(error) { it.cause }.lastOrNull()
-                playerError = "${error.errorCodeName}: ${rootCause?.localizedMessage ?: error.localizedMessage ?: "Playback failed"}"
+                val failedCandidate = availableCandidates.firstOrNull { candidate ->
+                    title.contains(candidate.label)
+                }
+                val failedUrl = failedCandidate?.url ?: streamUrl
+                failedSourceUrls = failedSourceUrls + failedUrl
+                val failedIndex = failedCandidate?.let(availableCandidates::indexOf) ?: -1
+                val nextCandidate = if (failedIndex >= 0) {
+                    availableCandidates.drop(failedIndex + 1).firstOrNull {
+                        it.url !in failedSourceUrls && it.url != streamUrl
+                    }
+                } else {
+                    availableCandidates.firstOrNull {
+                        it.url !in failedSourceUrls && it.url != streamUrl
+                    }
+                }
+                if (nextCandidate != null && onSelectCandidate != null) {
+                    playerError = null
+                    onSelectCandidate(nextCandidate, failedSourceUrls)
+                } else {
+                    playerError = "${error.errorCodeName}: ${rootCause?.localizedMessage ?: error.localizedMessage ?: "Playback failed"}"
+                }
             }
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -317,6 +354,7 @@ fun NativePlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     subtitleView?.apply {
+                        visibility = if (subtitlesEnabled) android.view.View.VISIBLE else android.view.View.GONE
                         setApplyEmbeddedStyles(false)
                         setApplyEmbeddedFontSizes(false)
                         setStyle(subtitleStyles[subStyleIndex].second)
@@ -330,6 +368,7 @@ fun NativePlayerScreen(
                     view.player = exoPlayer
                 }
                 view.subtitleView?.apply {
+                    visibility = if (subtitlesEnabled) android.view.View.VISIBLE else android.view.View.GONE
                     setApplyEmbeddedStyles(false)
                     setApplyEmbeddedFontSizes(false)
                     setStyle(subtitleStyles[subStyleIndex].second)
@@ -406,7 +445,7 @@ fun NativePlayerScreen(
                                     },
                                     onClick = {
                                         showSourceMenu = false
-                                        onSelectCandidate(cand)
+                                        onSelectCandidate(cand, failedSourceUrls)
                                     }
                                 )
                             }
@@ -446,14 +485,14 @@ fun NativePlayerScreen(
                     Box {
                         val offsetText = if (subOffsetMs == 0L) "" else String.format(Locale.US, " (%+.1fs)", subOffsetMs / 1000.0)
                         Surface(
-                            color = SoftCyan.copy(alpha = 0.25f),
+                            color = if (subtitlesEnabled) SoftCyan.copy(alpha = 0.25f) else DarkSlate.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.clickable { showSubMenu = true }
                         ) {
                             Text(
-                                text = "AR #${selectedSubIndex + 1}$offsetText",
+                                text = if (subtitlesEnabled) "AR #${selectedSubIndex + 1}$offsetText" else "AR: Off",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SoftCyan,
+                                color = if (subtitlesEnabled) SoftCyan else TextSecondary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }
@@ -463,16 +502,31 @@ fun NativePlayerScreen(
                             onDismissRequest = { showSubMenu = false },
                             modifier = Modifier.background(DarkSlate)
                         ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (subtitlesEnabled) "Turn Subtitles Off" else "Turn Subtitles On",
+                                        color = if (subtitlesEnabled) TextSecondary else SoftCyan
+                                    )
+                                },
+                                onClick = {
+                                    subtitlesEnabled = !subtitlesEnabled
+                                    onSubtitleEnabledChange(subtitlesEnabled)
+                                    showSubMenu = false
+                                }
+                            )
                             subtitleOptions.take(8).forEachIndexed { idx, opt ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             text = "${idx + 1}. ${opt.label}",
-                                            color = if (idx == selectedSubIndex) SoftCyan else TextPrimary
+                                            color = if (subtitlesEnabled && idx == selectedSubIndex) SoftCyan else TextPrimary
                                         )
                                     },
                                     onClick = {
                                         showSubMenu = false
+                                        subtitlesEnabled = true
+                                        onSubtitleEnabledChange(true)
                                         selectedSubIndex = idx
                                         subOffsetMs = 0L
                                     }

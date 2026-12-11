@@ -29,6 +29,9 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val WYZIE_API_KEY = stringPreferencesKey("wyzie_api_key")
+        val SUBDL_API_KEY = stringPreferencesKey("subdl_api_key")
+        val OPENSUBTITLES_API_KEY = stringPreferencesKey("opensubtitles_api_key")
+        val SUBTITLES_ENABLED = booleanPreferencesKey("subtitles_enabled")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val PLUGINS_JSON = stringPreferencesKey("plugins_v6_json")
         val SAFAA_SYNCED = booleanPreferencesKey("safaa_salam_synced_v3")
@@ -43,6 +46,18 @@ class SettingsRepository(private val context: Context) {
         prefs[Keys.WYZIE_API_KEY].orEmpty()
     }
 
+    val subdlApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SUBDL_API_KEY].orEmpty()
+    }
+
+    val openSubtitlesApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.OPENSUBTITLES_API_KEY].orEmpty()
+    }
+
+    val subtitlesEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SUBTITLES_ENABLED] ?: true
+    }
+
     val defaultLanguageFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.DEFAULT_LANGUAGE] ?: "en"
     }
@@ -54,7 +69,7 @@ class SettingsRepository(private val context: Context) {
         } else {
             runCatching {
                 json.decodeFromString<List<MythosPlugin>>(raw)
-                    .filter { it.id !in setOf("fmovie", "witanime", "anime4up") }
+                    .filter { it.id !in setOf("fmovie", "witanime", "anime4up", "egydead") }
             }
                 .getOrElse { DefaultPlugins.ALL_DEFAULT_PLUGINS }
         }
@@ -87,6 +102,22 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.WYZIE_API_KEY] = apiKey.trim()
         }
+    }
+
+    suspend fun setSubdlApiKey(apiKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SUBDL_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setOpenSubtitlesApiKey(apiKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.OPENSUBTITLES_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setSubtitlesEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.SUBTITLES_ENABLED] = enabled }
     }
 
     suspend fun setDefaultLanguage(languageCode: String) {
