@@ -264,7 +264,7 @@ fun NativePlayerScreen(
                 title = title
             )
         }
-        var deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode)
+        var deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode, openSubtitlesApiKey)
         if (deduped.isEmpty() && !isAkwamStream) {
             val embeddedEn = if (isHlsStream) {
                 autoSyncAligner.fetchFullHlsEnglishSubtitleText(streamUrl, referer)
@@ -292,7 +292,7 @@ fun NativePlayerScreen(
                     subdlApiKey = subdlApiKey,
                     title = title
                 )
-                deduped = subtitleService.filterValidSubtitles(enFallback, episode)
+                deduped = subtitleService.filterValidSubtitles(enFallback, episode, openSubtitlesApiKey)
             }
         }
         if (!isAkwamStream && isHlsStream && deduped.size > 1) {

@@ -370,16 +370,22 @@ class SubtitleService {
      */
     suspend fun filterValidSubtitles(
         options: List<ArabicSubtitleOption>,
-        episode: Int = 0
+        episode: Int = 0,
+        openSubtitlesApiKey: String = ""
     ): List<ArabicSubtitleOption> = coroutineScope {
         options.take(10).map { opt ->
             async(Dispatchers.IO) {
-                if (opt.url.startsWith("oscom:")) return@async opt
                 val cacheKey = "${opt.url}|$episode"
                 val cached = subtitleCache[cacheKey]
                 if (cached != null) return@async opt
                 val text = withTimeoutOrNull(4_500L) {
-                    val bytes = httpGetBytes(opt.url) ?: return@withTimeoutOrNull null
+                    val resolvedUrl = if (opt.url.startsWith("oscom:")) {
+                        val fileId = opt.url.removePrefix("oscom:").toLongOrNull() ?: return@withTimeoutOrNull null
+                        resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withTimeoutOrNull null
+                    } else {
+                        opt.url
+                    }
+                    val bytes = httpGetBytes(resolvedUrl) ?: return@withTimeoutOrNull null
                     extractSubtitleText(bytes, episode)?.removePrefix("\uFEFF")?.trim()
                 }
                 if (!text.isNullOrBlank() && Regex("-->").findAll(text).count() >= 2) {
