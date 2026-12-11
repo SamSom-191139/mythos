@@ -236,10 +236,13 @@ fun MythosNavGraph(
                 HiddenStreamResolver(
                     title = pendingTitle,
                     candidates = pendingCandidates,
-                    onResolved = { streamUrl, referer, label ->
+                    onResolved = { streamUrl, referer, label, subtitleUrl ->
                         activeStreamUrl = streamUrl
                         activeStreamReferer = referer
                         activeStreamTitle = "$pendingTitle • $label"
+                        if (subtitleUrl.isNotBlank() && pendingEmbeddedSubUrl.isBlank()) {
+                            pendingEmbeddedSubUrl = subtitleUrl
+                        }
                         navController.navigate("player") {
                             popUpTo("resolver") { inclusive = true }
                         }

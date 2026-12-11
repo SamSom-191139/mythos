@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 fun HiddenStreamResolver(
     title: String,
     candidates: List<StreamCandidate>,
-    onResolved: (streamUrl: String, referer: String, label: String) -> Unit,
+    onResolved: (streamUrl: String, referer: String, label: String, subtitleUrl: String) -> Unit,
     onFailed: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -58,6 +58,7 @@ fun HiddenStreamResolver(
     var resolved by remember(candidates) { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var followedIframeUrl by remember { mutableStateOf<String?>(null) }
+    val capturedSubtitles = remember(candidates) { java.util.Collections.synchronizedList(mutableListOf<String>()) }
 
     var hasFailed by remember(candidates) { mutableStateOf(false) }
 
@@ -71,7 +72,7 @@ fun HiddenStreamResolver(
         }
         if (currentCandidate.isDirectStream) {
             resolved = true
-            onResolved(currentCandidate.url, currentCandidate.referer, currentCandidate.label)
+            onResolved(currentCandidate.url, currentCandidate.referer, currentCandidate.label, currentCandidate.subtitleUrl)
             return@LaunchedEffect
         }
         val wv = webViewRef ?: return@LaunchedEffect
@@ -123,6 +124,13 @@ fun HiddenStreamResolver(
 
                     val jsBridge = object {
                         @JavascriptInterface
+                        fun onSubtitleFound(subUrl: String) {
+                            if (subUrl.startsWith("http") && isSubtitleUrl(subUrl) && subUrl !in capturedSubtitles) {
+                                capturedSubtitles.add(subUrl)
+                            }
+                        }
+
+                        @JavascriptInterface
                         fun onStreamFound(streamUrl: String) {
                             if (!resolved && streamUrl.startsWith("http") && !streamUrl.startsWith("blob:") && isPlayableStreamUrl(streamUrl)) {
                                 val cand = candidates.getOrNull(candidateIndex)
@@ -130,7 +138,13 @@ fun HiddenStreamResolver(
                                 post {
                                     if (!resolved) {
                                         resolved = true
-                                        onResolved(streamUrl, ref, cand?.label ?: "Stream")
+                                        onResolved(
+                                            streamUrl,
+                                            ref,
+                                            cand?.label ?: "Stream",
+                                            cand?.subtitleUrl?.ifBlank { bestCapturedSubtitle(capturedSubtitles) }
+                                                ?: bestCapturedSubtitle(capturedSubtitles)
+                                        )
                                     }
                                 }
                             }
@@ -163,6 +177,9 @@ fun HiddenStreamResolver(
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString()
                                 ?: return super.shouldInterceptRequest(view, request)
+                            if (isSubtitleUrl(reqUrl) && reqUrl !in capturedSubtitles) {
+                                capturedSubtitles.add(reqUrl)
+                            }
                             if (!resolved && isPlayableStreamUrl(reqUrl)) {
                                 val cand = candidates.getOrNull(candidateIndex)
                                 val ref = request.requestHeaders?.get("Referer")
@@ -173,7 +190,13 @@ fun HiddenStreamResolver(
                                 view?.post {
                                     if (!resolved) {
                                         resolved = true
-                                        onResolved(reqUrl, ref, cand?.label ?: "Stream")
+                                        onResolved(
+                                            reqUrl,
+                                            ref,
+                                            cand?.label ?: "Stream",
+                                            cand?.subtitleUrl?.ifBlank { bestCapturedSubtitle(capturedSubtitles) }
+                                                ?: bestCapturedSubtitle(capturedSubtitles)
+                                        )
                                     }
                                 }
                             }
@@ -228,6 +251,10 @@ fun HiddenStreamResolver(
                                     for (var i = 0; i < selectors.length; i++) {
                                       var el = document.querySelector(selectors[i]);
                                       if (el && el.click) { try { el.click(); } catch (e) {} }
+                                    }
+                                    var tracks = document.querySelectorAll('track[src]');
+                                    for (var t = 0; t < tracks.length; t++) {
+                                      if (tracks[t].src) MythosResolver.onSubtitleFound(tracks[t].src);
                                     }
                                     var videos = document.querySelectorAll('video, video source');
                                     for (var v = 0; v < videos.length; v++) {
@@ -302,6 +329,23 @@ fun HiddenStreamResolver(
             }
         }
     }
+}
+
+private fun isSubtitleUrl(rawUrl: String): Boolean {
+    val cleanPath = rawUrl.lowercase().substringBefore("?").substringBefore("#")
+    return cleanPath.endsWith(".vtt") || cleanPath.endsWith(".srt")
+}
+
+private fun bestCapturedSubtitle(urls: List<String>): String {
+    if (urls.isEmpty()) return ""
+    val snapshot = synchronized(urls) { urls.toList() }
+    return snapshot.firstOrNull { u ->
+        val low = u.lowercase()
+        low.contains("/ar") || low.contains("lang=ar") || low.contains("arabic") || low.contains("_ar.") || low.contains("-ar.")
+    } ?: snapshot.firstOrNull { u ->
+        val low = u.lowercase()
+        low.contains("/en") || low.contains("lang=en") || low.contains("english") || low.contains("_en.") || low.contains("-en.")
+    } ?: snapshot.first()
 }
 
 private fun isPlayableStreamUrl(rawUrl: String): Boolean {

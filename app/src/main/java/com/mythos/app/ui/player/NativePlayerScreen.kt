@@ -236,12 +236,17 @@ fun NativePlayerScreen(
     LaunchedEffect(tmdbId, season, episode, tmdbApiKey, wyzieApiKey, subdlApiKey, openSubtitlesApiKey, embeddedSubtitleUrl) {
         val list = mutableListOf<ArabicSubtitleOption>()
         if (embeddedSubtitleUrl.isNotBlank()) {
+            val lowSub = embeddedSubtitleUrl.lowercase()
+            val looksArabic = lowSub.contains("/ar") || lowSub.contains("lang=ar") ||
+                lowSub.contains("arabic") || lowSub.contains("_ar.") || lowSub.contains("-ar.")
             list.add(
                 ArabicSubtitleOption(
                     id = "embedded",
                     url = embeddedSubtitleUrl,
-                    label = "Provider Arabic Sub",
-                    isWebRelease = true
+                    label = if (looksArabic) "Provider Arabic Sub" else "AR (AI • Player Synced)",
+                    isWebRelease = true,
+                    isVtt = lowSub.contains(".vtt"),
+                    isTranslatedFromEn = !looksArabic
                 )
             )
         }
