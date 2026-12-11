@@ -165,36 +165,52 @@ class SubtitleService {
         val subdlDeferred = async(Dispatchers.IO) {
             if (subdlApiKey.isBlank()) return@async emptyList()
             val typeStr = if (mediaType == MediaType.TV) "tv" else "movie"
-            val url = buildString {
-                append("https://api.subdl.com/api/v1/subtitles?api_key=${subdlApiKey.trim()}")
-                append("&tmdb_id=$tmdbId&type=$typeStr&languages=AR")
-                if (mediaType == MediaType.TV) {
-                    append("&season_number=$season&episode_number=$episode")
-                }
-            }
-            val body = httpGet(url) ?: return@async emptyList()
-            val out = mutableListOf<ArabicSubtitleOption>()
-            runCatching {
-                val arr = JSONObject(body).optJSONArray("subtitles") ?: return@runCatching
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val rawPath = obj.optString("url").trim()
-                    if (rawPath.isBlank()) continue
-                    val fullUrl = if (rawPath.startsWith("http")) rawPath else "https://dl.subdl.com$rawPath"
-                    val rel = obj.optString("release_name").ifBlank { obj.optString("name") }.ifBlank { "SubDL Arabic" }
-                    val low = rel.lowercase()
-                    val isWeb = low.contains("web") || low.contains("nf") || low.contains("amzn") || low.contains("dsnp")
-                    out.add(
-                        ArabicSubtitleOption(
-                            id = "subdl_$i",
-                            url = fullUrl,
-                            label = "SubDL • ${rel.take(32)}",
-                            isWebRelease = isWeb
+            fun querySubdl(queryUrl: String): List<ArabicSubtitleOption> {
+                val body = httpGet(queryUrl) ?: return emptyList()
+                val out = mutableListOf<ArabicSubtitleOption>()
+                runCatching {
+                    val arr = JSONObject(body).optJSONArray("subtitles") ?: return@runCatching
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val rawPath = obj.optString("url").trim()
+                        if (rawPath.isBlank()) continue
+                        val fullUrl = if (rawPath.startsWith("http")) rawPath else "https://dl.subdl.com$rawPath"
+                        val rel = obj.optString("release_name").ifBlank { obj.optString("name") }.ifBlank { "SubDL Arabic" }
+                        val low = rel.lowercase()
+                        val isWeb = low.contains("web") || low.contains("nf") || low.contains("amzn") || low.contains("dsnp")
+                        out.add(
+                            ArabicSubtitleOption(
+                                id = "subdl_${fullUrl.hashCode()}",
+                                url = fullUrl,
+                                label = "SubDL • ${rel.take(32)}",
+                                isWebRelease = isWeb
+                            )
                         )
-                    )
+                    }
                 }
+                return out
             }
-            out
+
+            val base = "https://api.subdl.com/api/v1/subtitles?api_key=${subdlApiKey.trim()}&type=$typeStr&languages=AR"
+            val exactUrl = if (mediaType == MediaType.TV) {
+                "$base&tmdb_id=$tmdbId&season_number=$season&episode_number=$episode"
+            } else {
+                "$base&tmdb_id=$tmdbId"
+            }
+            val exact = querySubdl(exactUrl)
+            if (exact.isNotEmpty()) return@async exact
+
+            if (mediaType == MediaType.TV) {
+                val seasonPack = querySubdl("$base&tmdb_id=$tmdbId&season_number=$season")
+                if (seasonPack.isNotEmpty()) return@async seasonPack
+            }
+
+            val cleanName = title.replace(Regex("\\s+S\\d+E\\d+.*$"), "").trim()
+            if (cleanName.isNotBlank()) {
+                val enc = java.net.URLEncoder.encode(cleanName, "UTF-8")
+                return@async querySubdl("$base&film_name=$enc")
+            }
+            emptyList()
         }
 
         val osComDeferred = async(Dispatchers.IO) {

@@ -344,29 +344,43 @@ fun NativePlayerScreen(
         exoPlayer.prepare()
     }
 
+    fun advanceToNextCandidate(): Boolean {
+        val failedCandidate = availableCandidates.firstOrNull { candidate ->
+            title.contains(candidate.label)
+        }
+        val failedUrl = failedCandidate?.url ?: streamUrl
+        failedSourceUrls = failedSourceUrls + failedUrl
+        val failedIndex = failedCandidate?.let(availableCandidates::indexOf) ?: -1
+        val nextCandidate = if (failedIndex >= 0) {
+            availableCandidates.drop(failedIndex + 1).firstOrNull {
+                it.url !in failedSourceUrls && it.url != streamUrl
+            }
+        } else {
+            availableCandidates.firstOrNull {
+                it.url !in failedSourceUrls && it.url != streamUrl
+            }
+        }
+        return if (nextCandidate != null && onSelectCandidate != null) {
+            playerError = null
+            onSelectCandidate(nextCandidate, failedSourceUrls)
+            true
+        } else {
+            false
+        }
+    }
+
+    LaunchedEffect(streamUrl, exoPlayer) {
+        kotlinx.coroutines.delay(12_000)
+        if (exoPlayer.playbackState == Player.STATE_BUFFERING && exoPlayer.currentPosition <= 0L) {
+            advanceToNextCandidate()
+        }
+    }
+
     DisposableEffect(exoPlayer, availableCandidates, title, onSelectCandidate, failedSourceUrls) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val rootCause = generateSequence<Throwable>(error) { it.cause }.lastOrNull()
-                val failedCandidate = availableCandidates.firstOrNull { candidate ->
-                    title.contains(candidate.label)
-                }
-                val failedUrl = failedCandidate?.url ?: streamUrl
-                failedSourceUrls = failedSourceUrls + failedUrl
-                val failedIndex = failedCandidate?.let(availableCandidates::indexOf) ?: -1
-                val nextCandidate = if (failedIndex >= 0) {
-                    availableCandidates.drop(failedIndex + 1).firstOrNull {
-                        it.url !in failedSourceUrls && it.url != streamUrl
-                    }
-                } else {
-                    availableCandidates.firstOrNull {
-                        it.url !in failedSourceUrls && it.url != streamUrl
-                    }
-                }
-                if (nextCandidate != null && onSelectCandidate != null) {
-                    playerError = null
-                    onSelectCandidate(nextCandidate, failedSourceUrls)
-                } else {
+                if (!advanceToNextCandidate()) {
                     playerError = "${error.errorCodeName}: ${rootCause?.localizedMessage ?: error.localizedMessage ?: "Playback failed"}"
                 }
             }
