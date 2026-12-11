@@ -308,6 +308,7 @@ class OnDeviceStreamFetcher(context: Context) {
         val isTv = item.mediaType == MediaType.TV
         val vidNestUrl = if (isTv) "https://vidnest.fun/tv/${item.id}/$season/$episode" else "https://vidnest.fun/movie/${item.id}"
         val vidFastUrl = if (isTv) "https://vidfast.pro/tv/${item.id}/$season/$episode" else "https://vidfast.pro/movie/${item.id}"
+        val vidRockUrl = if (isTv) "https://vidrock.net/tv/${item.id}/$season/$episode" else "https://vidrock.net/movie/${item.id}"
         val vidSrcUrl = if (isTv) "https://vidsrc.sh/embed/tv/${item.id}/$season/$episode" else "https://vidsrc.sh/embed/movie/${item.id}"
         val vidLinkUrl = if (isTv) "https://vidlink.pro/tv/${item.id}/$season/$episode" else "https://vidlink.pro/movie/${item.id}"
         return listOf(
@@ -321,6 +322,12 @@ class OnDeviceStreamFetcher(context: Context) {
                 url = vidFastUrl,
                 label = "VidFast",
                 referer = "https://vidfast.pro/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = vidRockUrl,
+                label = "VidRock",
+                referer = "https://vidrock.net/",
                 isDirectStream = false
             ),
             StreamCandidate(
