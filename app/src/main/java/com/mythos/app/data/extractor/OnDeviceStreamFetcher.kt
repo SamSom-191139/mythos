@@ -172,12 +172,16 @@ class OnDeviceStreamFetcher(context: Context) {
                 val href = m.groupValues[1]
                 if (item.mediaType == MediaType.MOVIE && !href.contains("/movie/")) return@forEach
                 if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
-                val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href).lowercase()
+                val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href)
+                    .lowercase()
+                    .replace(Regex("[:\\-–—/]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                val hayCompact = hay.replace(" ", "")
                 val exact = hay.contains(cleanTitle.lowercase())
-                val allWords = qWords.isNotEmpty() && qWords.all { hay.includesWord(it) }
+                val allWords = qWords.isNotEmpty() && qWords.all { hay.includesWord(it) || hayCompact.contains(it) }
                 if (!exact && !allWords) return@forEach
                 var score = if (exact) 100 else 60
-                qWords.forEach { w -> if (hay.includesWord(w)) score += 10 }
+                qWords.forEach { w -> if (hay.includesWord(w) || hayCompact.contains(w)) score += 10 }
                 if (item.mediaType == MediaType.TV && seasonHints.any { hay.contains(it) }) {
                     score += 25
                 }
@@ -190,6 +194,11 @@ class OnDeviceStreamFetcher(context: Context) {
         }
 
         var best = scoreHtml(searchHtml)
+        if (best == null) {
+            val allSecHtml = httpGet("$base/search?q=$encoded", "$base/")
+            val bestAll = allSecHtml?.let { scoreHtml(it) }
+            if (bestAll != null) best = bestAll
+        }
         if (best == null || best.second < 100) {
             val page2Html = httpGet("$base/search?q=$encoded&section=$section&page=2", "$base/")
             val best2 = page2Html?.let { scoreHtml(it) }
@@ -205,6 +214,11 @@ class OnDeviceStreamFetcher(context: Context) {
                 val bestRare = rareHtml?.let { scoreHtml(it) }
                 if (bestRare != null && (best == null || bestRare.second > best.second)) {
                     best = bestRare
+                }
+                if (best == null) {
+                    val rareAllHtml = httpGet("$base/search?q=$encWord", "$base/")
+                    val bestRareAll = rareAllHtml?.let { scoreHtml(it) }
+                    if (bestRareAll != null) best = bestRareAll
                 }
             }
         }
