@@ -124,8 +124,9 @@ fun NativePlayerScreen(
     var playerError by remember { mutableStateOf<String?>(null) }
     var failedSourceUrls by remember(availableCandidates) { mutableStateOf(initialFailedSourceUrls) }
     var subtitleOptions by remember { mutableStateOf<List<ArabicSubtitleOption>>(emptyList()) }
-    var selectedSubIndex by remember { mutableIntStateOf(0) }
-    var subOffsetMs by remember { mutableLongStateOf(0L) }
+    var selectedSubIndex by remember(streamUrl) { mutableIntStateOf(0) }
+    var subOffsetMs by remember(streamUrl) { mutableLongStateOf(0L) }
+    var userPickedSub by remember(streamUrl) { mutableStateOf(false) }
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
     val isAkwamStream = remember(title, streamUrl) {
@@ -308,7 +309,7 @@ fun NativePlayerScreen(
                 )
                 uri?.path?.let { p -> runCatching { File(p).readText(Charsets.UTF_8) }.getOrNull() }
             }
-            if (best != null) {
+            if (best != null && !userPickedSub) {
                 selectedSubIndex = best.index
                 subOffsetMs = best.offsetMs
                 autoSyncedSubUrl = deduped[best.index].url
@@ -339,8 +340,10 @@ fun NativePlayerScreen(
             translateFromEn = option.isTranslatedFromEn
         )
         if (localUri == null) {
-            if (selectedSubIndex + 1 < subtitleOptions.size) {
+            if (!userPickedSub && selectedSubIndex + 1 < subtitleOptions.size) {
                 selectedSubIndex++
+            } else if (userPickedSub) {
+                autoSyncLabel = "Sub Failed"
             }
             return@LaunchedEffect
         }
@@ -649,6 +652,8 @@ fun NativePlayerScreen(
                                         showSubMenu = false
                                         subtitlesEnabled = true
                                         onSubtitleEnabledChange(true)
+                                        userPickedSub = true
+                                        autoSyncedSubUrl = ""
                                         selectedSubIndex = idx
                                         subOffsetMs = 0L
                                     }
