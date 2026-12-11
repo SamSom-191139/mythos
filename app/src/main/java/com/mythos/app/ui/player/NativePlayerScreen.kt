@@ -2,6 +2,9 @@ package com.mythos.app.ui.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -62,6 +65,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.mythos.app.data.api.ArabicSubtitleOption
 import com.mythos.app.data.api.SubtitleService
@@ -73,6 +77,7 @@ import com.mythos.app.ui.theme.SoftCyan
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
 import okhttp3.OkHttpClient
+import java.util.Locale
 
 /**
  * Fullscreen native ExoPlayer screen with automatic Arabic (.srt) subtitles,
@@ -106,7 +111,47 @@ fun NativePlayerScreen(
     var subOffsetMs by remember { mutableLongStateOf(0L) }
     var videoFps by remember { mutableFloatStateOf(0f) }
     var showSubMenu by remember { mutableStateOf(false) }
+    var showSubStyleMenu by remember { mutableStateOf(false) }
+    var subStyleIndex by remember { mutableIntStateOf(0) }
+    var subFontSizeSp by remember { mutableFloatStateOf(20f) }
     var showSourceMenu by remember { mutableStateOf(false) }
+
+    val subtitleStyles = remember {
+        listOf(
+            "White • Outline" to CaptionStyleCompat(
+                AndroidColor.WHITE,
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                AndroidColor.BLACK,
+                Typeface.DEFAULT_BOLD
+            ),
+            "Yellow • Outline" to CaptionStyleCompat(
+                AndroidColor.rgb(255, 213, 79),
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                AndroidColor.BLACK,
+                Typeface.DEFAULT_BOLD
+            ),
+            "White • Dark Box" to CaptionStyleCompat(
+                AndroidColor.WHITE,
+                AndroidColor.argb(170, 0, 0, 0),
+                AndroidColor.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_NONE,
+                AndroidColor.BLACK,
+                Typeface.DEFAULT_BOLD
+            ),
+            "Yellow • Dark Box" to CaptionStyleCompat(
+                AndroidColor.rgb(255, 213, 79),
+                AndroidColor.argb(170, 0, 0, 0),
+                AndroidColor.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_NONE,
+                AndroidColor.BLACK,
+                Typeface.DEFAULT_BOLD
+            )
+        )
+    }
 
     val isHlsStream = remember(streamUrl) {
         val lower = streamUrl.lowercase()
@@ -271,11 +316,25 @@ fun NativePlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
+                    subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                        setStyle(subtitleStyles[subStyleIndex].second)
+                        setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subFontSizeSp)
+                        setBottomPaddingFraction(0.08f)
+                    }
                 }
             },
             update = { view ->
                 if (view.player !== exoPlayer) {
                     view.player = exoPlayer
+                }
+                view.subtitleView?.apply {
+                    setApplyEmbeddedStyles(false)
+                    setApplyEmbeddedFontSizes(false)
+                    setStyle(subtitleStyles[subStyleIndex].second)
+                    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subFontSizeSp)
+                    setBottomPaddingFraction(0.08f)
                 }
             },
             modifier = Modifier.fillMaxSize()
@@ -374,10 +433,10 @@ fun NativePlayerScreen(
                     Surface(
                         color = DarkSlate.copy(alpha = 0.85f),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.clickable { subOffsetMs -= 500L }
+                        modifier = Modifier.clickable { subOffsetMs -= 100L }
                     ) {
                         Text(
-                            text = "-0.5s",
+                            text = "-0.1s",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextPrimary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
@@ -385,8 +444,7 @@ fun NativePlayerScreen(
                     }
 
                     Box {
-                        val offsetSec = subOffsetMs / 1000.0
-                        val offsetText = if (subOffsetMs == 0L) "" else " (${if (offsetSec > 0) "+" else ""}${offsetSec}s)"
+                        val offsetText = if (subOffsetMs == 0L) "" else String.format(Locale.US, " (%+.1fs)", subOffsetMs / 1000.0)
                         Surface(
                             color = SoftCyan.copy(alpha = 0.25f),
                             shape = RoundedCornerShape(8.dp),
@@ -423,18 +481,68 @@ fun NativePlayerScreen(
                         }
                     }
 
+                    Surface(
+                        color = DarkSlate.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { subOffsetMs += 100L }
+                    ) {
+                        Text(
+                            text = "+0.1s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    Box {
                         Surface(
                             color = DarkSlate.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable { subOffsetMs += 500L }
+                            modifier = Modifier.clickable { showSubStyleMenu = true }
                         ) {
                             Text(
-                                text = "+0.5s",
+                                text = "Aa",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextPrimary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }
+
+                        DropdownMenu(
+                            expanded = showSubStyleMenu,
+                            onDismissRequest = { showSubStyleMenu = false },
+                            modifier = Modifier.background(DarkSlate)
+                        ) {
+                            subtitleStyles.forEachIndexed { idx, (name, _) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = name,
+                                            color = if (idx == subStyleIndex) SoftCyan else TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        subStyleIndex = idx
+                                        showSubStyleMenu = false
+                                    }
+                                )
+                            }
+                            listOf(16f to "Size: Small", 20f to "Size: Medium", 24f to "Size: Large", 28f to "Size: XL").forEach { (sp, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            color = if (subFontSizeSp == sp) SoftCyan else TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        subFontSizeSp = sp
+                                        showSubStyleMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
