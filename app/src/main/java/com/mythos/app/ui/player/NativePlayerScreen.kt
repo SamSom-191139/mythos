@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.mythos.app.data.api.ArabicSubtitleOption
+import com.mythos.app.data.api.AutoSyncAligner
+import com.mythos.app.data.api.AutoSyncResult
 import com.mythos.app.data.api.SubtitleService
 import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaType
@@ -76,7 +79,9 @@ import com.mythos.app.ui.theme.ElectricViolet
 import com.mythos.app.ui.theme.SoftCyan
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.Locale
 
 /**
@@ -109,7 +114,12 @@ fun NativePlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
     val subtitleService = remember { SubtitleService() }
+    val autoSyncAligner = remember { AutoSyncAligner() }
+    var autoSyncLabel by remember(streamUrl) { mutableStateOf("AutoSync") }
+    var autoSyncedSubUrl by remember(streamUrl) { mutableStateOf("") }
+    var lastLocalSubText by remember { mutableStateOf("") }
     var playerError by remember { mutableStateOf<String?>(null) }
     var failedSourceUrls by remember(availableCandidates) { mutableStateOf(initialFailedSourceUrls) }
     var subtitleOptions by remember { mutableStateOf<List<ArabicSubtitleOption>>(emptyList()) }
@@ -262,6 +272,28 @@ fun NativePlayerScreen(
             isVtt = option.isVtt,
             openSubtitlesApiKey = openSubtitlesApiKey
         ) ?: return@LaunchedEffect
+
+        localUri.path?.let { p ->
+            runCatching { File(p).readText(Charsets.UTF_8) }.getOrNull()?.let { txt ->
+                lastLocalSubText = txt
+                if (subOffsetMs == 0L && autoSyncedSubUrl != option.url && isHlsStream) {
+                    autoSyncedSubUrl = option.url
+                    when (val res = autoSyncAligner.alignWithStreamReference(streamUrl, referer, txt)) {
+                        is AutoSyncResult.Aligned -> {
+                            if (res.offsetMs != 0L) {
+                                subOffsetMs = res.offsetMs
+                                autoSyncLabel = String.format(Locale.US, "Synced %+.1fs", res.offsetMs / 1000.0)
+                                return@LaunchedEffect
+                            } else {
+                                autoSyncLabel = "In Sync"
+                            }
+                        }
+                        AutoSyncResult.NoReferenceTrack -> autoSyncLabel = "AutoSync"
+                        AutoSyncResult.LowConfidence -> autoSyncLabel = "AutoSync"
+                    }
+                }
+            }
+        }
 
         val mime = if (option.isVtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
         val subConfig = MediaItem.SubtitleConfiguration.Builder(localUri)
@@ -542,6 +574,32 @@ fun NativePlayerScreen(
                     ) {
                         Text(
                             text = "+0.1s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    Surface(
+                        color = ElectricViolet.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable {
+                            if (lastLocalSubText.isBlank()) return@clickable
+                            autoSyncLabel = "Syncing..."
+                            scope.launch {
+                                when (val res = autoSyncAligner.alignWithStreamReference(streamUrl, referer, lastLocalSubText)) {
+                                    is AutoSyncResult.Aligned -> {
+                                        subOffsetMs += res.offsetMs
+                                        autoSyncLabel = String.format(Locale.US, "Synced %+.1fs", subOffsetMs / 1000.0)
+                                    }
+                                    AutoSyncResult.NoReferenceTrack -> autoSyncLabel = "No Ref"
+                                    AutoSyncResult.LowConfidence -> autoSyncLabel = "Low Match"
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = autoSyncLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = TextPrimary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
