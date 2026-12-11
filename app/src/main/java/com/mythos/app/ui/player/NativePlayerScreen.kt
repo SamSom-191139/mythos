@@ -257,7 +257,7 @@ fun NativePlayerScreen(
                 title = title
             )
         }
-        val deduped = list.distinctBy { it.url }
+        val deduped = subtitleService.filterValidSubtitles(list.distinctBy { it.url }, episode)
         if (!isAkwamStream && isHlsStream && deduped.size > 1) {
             val best = autoSyncAligner.findBestMatchingSubtitle(streamUrl, referer, deduped) { opt ->
                 val uri = subtitleService.downloadAndSyncSrt(

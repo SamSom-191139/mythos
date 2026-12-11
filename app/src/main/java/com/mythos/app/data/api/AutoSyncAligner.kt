@@ -100,16 +100,16 @@ class AutoSyncAligner {
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .map { resolveUrl(subPlaylistUrl, it) }
-            .take(8)
+            .take(15)
             .toList()
 
         val collected = mutableListOf<CueInterval>()
         for (segUrl in segUrls) {
             val segText = httpGet(segUrl, referer) ?: continue
             collected += parseCueIntervals(segText)
-            if (collected.size >= 80) break
+            if (collected.size >= 100) break
         }
-        return collected.take(100)
+        return collected.take(120)
     }
 
     private fun extractHlsSubtitleUri(masterM3u8: String, baseUrl: String): String? {
@@ -165,9 +165,9 @@ class AutoSyncAligner {
         if (refCues.size < 5 || targetCues.size < 5) return AutoSyncResult.LowConfidence
 
         val votes = HashMap<Long, Int>()
-        val maxShiftMs = 30_000L
-        val refSample = refCues.take(80)
-        val targetSample = targetCues.take(150)
+        val maxShiftMs = 60_000L
+        val refSample = refCues.take(100)
+        val targetSample = targetCues.take(200)
 
         for (ref in refSample) {
             for (tgt in targetSample) {
@@ -175,33 +175,35 @@ class AutoSyncAligner {
                 if (abs(shift) > maxShiftMs) continue
                 val durDiff = abs(ref.durationMs - tgt.durationMs)
                 val maxDur = maxOf(ref.durationMs, tgt.durationMs, 1L)
-                if (durDiff <= 400L || durDiff.toDouble() / maxDur <= 0.25) {
+                val weight = when {
+                    durDiff <= 150L -> 3
+                    durDiff <= 300L -> 2
+                    durDiff <= 450L || durDiff.toDouble() / maxDur <= 0.25 -> 1
+                    else -> 0
+                }
+                if (weight > 0) {
                     val bucket = (shift / 100.0).roundToLong() * 100L
-                    votes[bucket] = (votes[bucket] ?: 0) + 1
+                    votes[bucket] = (votes[bucket] ?: 0) + weight
                 }
             }
         }
 
         val bestBucket = votes.maxByOrNull { it.value }?.key ?: return AutoSyncResult.LowConfidence
-        // Verify total aligned cues across a wider window around bestBucket
-        var bestFinalOffset = bestBucket
-        var bestMatches = 0
-        for (delta in -200L..200L step 100L) {
-            val candidate = bestBucket + delta
-            var matches = 0
-            for (ref in refSample) {
-                if (targetSample.any { abs((it.startMs + candidate) - ref.startMs) <= 350L }) {
-                    matches++
-                }
-            }
-            if (matches > bestMatches) {
-                bestMatches = matches
-                bestFinalOffset = candidate
+        // Collect residuals near bestBucket and take median for 0.1s precision
+        val residuals = mutableListOf<Long>()
+        for (ref in refSample) {
+            val closest = targetSample.minByOrNull { abs((it.startMs + bestBucket) - ref.startMs) } ?: continue
+            val residual = ref.startMs - closest.startMs
+            if (abs(residual - bestBucket) <= 450L) {
+                residuals.add(residual)
             }
         }
 
-        if (bestMatches < 5) return AutoSyncResult.LowConfidence
-        return AutoSyncResult.Aligned(offsetMs = bestFinalOffset, matchedCues = bestMatches)
+        if (residuals.size < 5) return AutoSyncResult.LowConfidence
+        residuals.sort()
+        val medianMs = residuals[residuals.size / 2]
+        val finalOffset = (medianMs / 100.0).roundToLong() * 100L
+        return AutoSyncResult.Aligned(offsetMs = finalOffset, matchedCues = residuals.size)
     }
 
     private fun toMillis(h: Long, min: Long, sec: Long, ms: Long): Long =

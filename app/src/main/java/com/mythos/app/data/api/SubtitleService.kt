@@ -5,8 +5,10 @@ import android.net.Uri
 import com.mythos.app.data.model.MediaType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -22,6 +24,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
@@ -79,6 +82,8 @@ class SubtitleService {
         ignoreUnknownKeys = true
         coerceInputValues = true
     }
+
+    private val subtitleCache = ConcurrentHashMap<String, String>()
 
     suspend fun fetchArabicSubtitles(
         tmdbId: Int,
@@ -251,6 +256,34 @@ class SubtitleService {
         combined.distinctBy { it.url }.sortedByDescending { it.isWebRelease }
     }
 
+    /**
+     * Pre-validates direct subtitle URLs in parallel, caching extracted text and
+     * filtering out empty/corrupted archives before displaying them in the picker.
+     */
+    suspend fun filterValidSubtitles(
+        options: List<ArabicSubtitleOption>,
+        episode: Int = 0
+    ): List<ArabicSubtitleOption> = coroutineScope {
+        options.take(10).map { opt ->
+            async(Dispatchers.IO) {
+                if (opt.url.startsWith("oscom:")) return@async opt
+                val cacheKey = "${opt.url}|$episode"
+                val cached = subtitleCache[cacheKey]
+                if (cached != null) return@async opt
+                val text = withTimeoutOrNull(4_500L) {
+                    val bytes = httpGetBytes(opt.url) ?: return@withTimeoutOrNull null
+                    extractSubtitleText(bytes, episode)?.removePrefix("\uFEFF")?.trim()
+                }
+                if (!text.isNullOrBlank() && Regex("-->").findAll(text).count() >= 2) {
+                    subtitleCache[cacheKey] = text
+                    opt
+                } else {
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
     suspend fun downloadAndSyncSrt(
         context: Context,
         subtitleUrl: String,
@@ -261,15 +294,20 @@ class SubtitleService {
         openSubtitlesApiKey: String = "",
         episode: Int = 0
     ): Uri? = withContext(Dispatchers.IO) {
-        val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
-            val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
-            resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null
-        } else {
-            subtitleUrl
+        val cacheKey = "$subtitleUrl|$episode"
+        val rawText = subtitleCache[cacheKey] ?: run {
+            val resolvedUrl = if (subtitleUrl.startsWith("oscom:")) {
+                val fileId = subtitleUrl.removePrefix("oscom:").toLongOrNull() ?: return@withContext null
+                resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withContext null
+            } else {
+                subtitleUrl
+            }
+            val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
+            val extracted = extractSubtitleText(rawBytes, episode)?.removePrefix("\uFEFF")?.trim()
+                ?.takeIf { it.contains("-->") } ?: return@withContext null
+            subtitleCache[cacheKey] = extracted
+            extracted
         }
-        val rawBytes = httpGetBytes(resolvedUrl) ?: return@withContext null
-        val rawText = extractSubtitleText(rawBytes, episode)?.removePrefix("\uFEFF")?.trim()
-            ?.takeIf { it.contains("-->") } ?: return@withContext null
         val scale = if (subtitleFps > 1f && videoFps > 1f && kotlin.math.abs(subtitleFps - videoFps) > 0.2f) {
             (subtitleFps / videoFps).toDouble()
         } else {
