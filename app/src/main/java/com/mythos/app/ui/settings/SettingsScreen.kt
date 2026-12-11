@@ -255,6 +255,179 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // On-Device JS Plugins Section
+        item {
+            Surface(
+                color = DarkSlate,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "On-Device JS Plugins",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        IconButton(onClick = onResetPlugins) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = "Reset default plugins",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Runs directly on your phone's IP to fetch streams for ExoPlayer. Paste any .js plugin or Nuvio manifest.json repository URL.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Button(
+                        onClick = {
+                            isInstallingPlugin = true
+                            pluginInstallStatus = "Syncing SafaaSalam Arabic-Nuvio..."
+                            scope.launch {
+                                val result = pluginRunner.fetchPluginsFromUrl(MythosPlugin.SAFAA_SALAM_REPO_URL)
+                                isInstallingPlugin = false
+                                result.onSuccess { imported ->
+                                    onUpsertPlugins(imported)
+                                    val enabledCount = imported.count { it.enabled }
+                                    pluginInstallStatus = "Synced ${imported.size} SafaaSalam Arabic providers ($enabledCount enabled)"
+                                }.onFailure { err ->
+                                    pluginInstallStatus = err.localizedMessage ?: "Sync failed"
+                                }
+                            }
+                        },
+                        enabled = !isInstallingPlugin,
+                        colors = ButtonDefaults.buttonColors(containerColor = SoftCyan.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Sync SafaaSalam Working Providers",
+                            color = SoftCyan
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = pluginUrlInput,
+                            onValueChange = {
+                                pluginUrlInput = it
+                                pluginInstallStatus = null
+                            },
+                            singleLine = true,
+                            label = { Text("Plugin .js or manifest.json URL") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ElectricViolet,
+                                unfocusedBorderColor = OutlineSubtle,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (pluginUrlInput.isBlank()) return@Button
+                                isInstallingPlugin = true
+                                pluginInstallStatus = "Installing..."
+                                scope.launch {
+                                    val result = pluginRunner.fetchPluginsFromUrl(pluginUrlInput)
+                                    isInstallingPlugin = false
+                                    result.onSuccess { imported ->
+                                        onUpsertPlugins(imported)
+                                        pluginUrlInput = ""
+                                        pluginInstallStatus = if (imported.size == 1) {
+                                            "Installed ${imported.first().name} v${imported.first().version}"
+                                        } else {
+                                            "Imported ${imported.size} providers from manifest"
+                                        }
+                                    }.onFailure { err ->
+                                        pluginInstallStatus = err.localizedMessage ?: "Install failed"
+                                    }
+                                }
+                            },
+                            enabled = !isInstallingPlugin && pluginUrlInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
+                        ) {
+                            Text("Install")
+                        }
+                    }
+                    if (!pluginInstallStatus.isNullOrBlank()) {
+                        Text(
+                            text = pluginInstallStatus.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SoftCyan
+                        )
+                    }
+
+                    val userPlugins = plugins.filter { it.id.lowercase() !in setOf("akwam", "cineby", "vixsrc") }
+                    userPlugins.forEach { plugin ->
+                        Surface(
+                            color = ElevatedSlate,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${plugin.name} (v${plugin.version})",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = if (plugin.sourceUrl.isNotBlank()) {
+                                            "${plugin.category.label} • Remote"
+                                        } else {
+                                            "${plugin.category.label} • Built-in"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SoftCyan
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = plugin.enabled,
+                                        onCheckedChange = { onTogglePlugin(plugin.id, it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = TextPrimary,
+                                            checkedTrackColor = ElectricViolet
+                                        )
+                                    )
+                                    IconButton(
+                                        onClick = { onDeletePlugin(plugin.id) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete plugin",
+                                            tint = ErrorRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
