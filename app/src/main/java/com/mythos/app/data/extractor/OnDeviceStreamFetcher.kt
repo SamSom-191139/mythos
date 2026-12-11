@@ -309,6 +309,8 @@ class OnDeviceStreamFetcher(context: Context) {
         val vidNestUrl = if (isTv) "https://vidnest.fun/tv/${item.id}/$season/$episode" else "https://vidnest.fun/movie/${item.id}"
         val vidSrcUrl = if (isTv) "https://vidsrc.sh/embed/tv/${item.id}/$season/$episode" else "https://vidsrc.sh/embed/movie/${item.id}"
         val vidLinkUrl = if (isTv) "https://vidlink.pro/tv/${item.id}/$season/$episode" else "https://vidlink.pro/movie/${item.id}"
+        val embedSuUrl = if (isTv) "https://embed.su/embed/tv/${item.id}/$season/$episode" else "https://embed.su/embed/movie/${item.id}"
+        val twoEmbedUrl = if (isTv) "https://www.2embed.cc/embedtv/${item.id}&s=$season&e=$episode" else "https://www.2embed.cc/embed/${item.id}"
         return listOf(
             StreamCandidate(
                 url = vidNestUrl,
@@ -326,6 +328,18 @@ class OnDeviceStreamFetcher(context: Context) {
                 url = vidLinkUrl,
                 label = "VidLink",
                 referer = "https://vidlink.pro/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = embedSuUrl,
+                label = "EmbedSU",
+                referer = "https://embed.su/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = twoEmbedUrl,
+                label = "2Embed",
+                referer = "https://www.2embed.cc/",
                 isDirectStream = false
             )
         )
