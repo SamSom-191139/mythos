@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: mythos-subtitle-worker
+    runtime: docker
+    rootDir: subtitle-worker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_WHISPER_MODEL
+        value: whisper-large-v3
+      - key: GROQ_LLM_MODEL
+        value: llama-3.3-70b-versatile

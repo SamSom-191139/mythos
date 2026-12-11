@@ -13,3 +13,8 @@
 cinepro-core/node_modules/
 cinepro-core/dist/
 cinepro-core/.env
+subtitle-worker/.env
+subtitle-worker/cache/
+subtitle-worker/__pycache__/
+subtitle-worker/tests/__pycache__/
+.pytest_cache/
