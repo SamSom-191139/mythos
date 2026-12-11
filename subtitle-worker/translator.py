@@ -24,6 +24,11 @@ def _validate_translation_payload(raw_json: str, expected_indexes: List[int]) ->
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
+    # Extract JSON array if LLM wrapped it in brief prose
+    start_arr = cleaned.find("[")
+    end_arr = cleaned.rfind("]")
+    if start_arr != -1 and end_arr > start_arr:
+        cleaned = cleaned[start_arr : end_arr + 1]
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -36,6 +41,8 @@ def _validate_translation_payload(raw_json: str, expected_indexes: List[int]) ->
             return None
         idx = item.get("index")
         txt = item.get("text")
+        if isinstance(idx, str) and idx.strip().isdigit():
+            idx = int(idx.strip())
         if not isinstance(idx, int) or not isinstance(txt, str):
             return None
         mapping[idx] = txt.strip()
@@ -175,7 +182,8 @@ def translate_cues_to_arabic(
                 process_chunk(chunk[mid:], (ctx + chunk[:mid])[-5:])
             else:
                 res = _translate_batch_google_free(client, chunk)
-                translated_map[chunk[0].index] = (res or {}).get(chunk[0].index, chunk[0].text)
+                if res and chunk[0].index in res:
+                    translated_map[chunk[0].index] = res[chunk[0].index]
 
         total = len(cues)
         for start in range(0, total, batch_size):
@@ -185,12 +193,18 @@ def translate_cues_to_arabic(
             if on_progress:
                 on_progress(min(start + len(batch), total), total)
 
+    arabic_count = sum(
+        1 for v in translated_map.values() if re.search(r"[\u0600-\u06FF]", v or "")
+    )
+    if cues and arabic_count == 0:
+        raise RuntimeError("Arabic translation failed for all cues (LLM and fallback returned no Arabic text).")
+
     return [
         SubtitleCue(
             index=c.index,
             start_ms=c.start_ms,
             end_ms=c.end_ms,
-            text=wrap_lines(translated_map.get(c.index, c.text) or c.text, max_chars=42, max_lines=2),
+            text=wrap_lines(translated_map.get(c.index) or c.text, max_chars=42, max_lines=2),
         )
         for c in cues
     ]

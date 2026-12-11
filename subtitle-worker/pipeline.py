@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -58,6 +59,9 @@ def check_cached_subtitles(cache_dir: Path, cache_key: str) -> Optional[Pipeline
     ar_vtt = folder / "ar.vtt"
     meta_file = folder / "meta.json"
     if en_srt.exists() and en_vtt.exists() and ar_srt.exists() and ar_vtt.exists() and meta_file.exists():
+        ar_text = ar_srt.read_text(encoding="utf-8", errors="ignore")
+        if not re.search(r"[\u0600-\u06FF]", ar_text):
+            return None
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
         return PipelineResult(
             cache_key=cache_key,
@@ -220,7 +224,7 @@ def extract_audio_16k_mono_wav(
         fallback_err = _extract_hls_via_httpx_pipe(ffmpeg_bin, video_url, out_wav, headers)
         if fallback_err is None and out_wav.exists() and out_wav.stat().st_size > 0:
             return
-        err_tail = f"{err_tail} | fallback: {fallback_err}"
+        err_tail = f"HLS fallback failed: {fallback_err}"
 
     raise RuntimeError(f"ffmpeg audio extraction failed: {err_tail}")
 

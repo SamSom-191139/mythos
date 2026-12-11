@@ -61,12 +61,17 @@ def test_cache_lookup(tmp_path: Path):
     folder = tmp_path / key
     folder.mkdir(parents=True)
     for name in ("en.srt", "en.vtt", "ar.srt", "ar.vtt"):
-        (folder / name).write_text("1\n00:00:01,000 --> 00:00:02,000\ntest\n", encoding="utf-8")
+        text = "مرحبا" if name.startswith("ar") else "test"
+        (folder / name).write_text(f"1\n00:00:01,000 --> 00:00:02,000\n{text}\n", encoding="utf-8")
     (folder / "meta.json").write_text(json.dumps({"detected_language": "ja", "cues_count": 1}), encoding="utf-8")
     cached = check_cached_subtitles(tmp_path, key)
     assert cached is not None
     assert cached.detected_language == "ja"
     assert cached.cues_count == 1
+
+    # English-only ar.srt should be invalidated so it re-translates
+    (folder / "ar.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nEnglish only\n", encoding="utf-8")
+    assert check_cached_subtitles(tmp_path, key) is None
 
 
 def test_parse_groq_verbose_segments_applies_offset():
