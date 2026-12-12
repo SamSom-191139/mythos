@@ -32,6 +32,7 @@ class SettingsRepository(private val context: Context) {
         val SUBDL_API_KEY = stringPreferencesKey("subdl_api_key")
         val OPENSUBTITLES_API_KEY = stringPreferencesKey("opensubtitles_api_key")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val AUDIO_WORKER_URL = stringPreferencesKey("audio_worker_url")
         val SUBTITLES_ENABLED = booleanPreferencesKey("subtitles_enabled")
         val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         val PLUGINS_JSON = stringPreferencesKey("plugins_v6_json")
@@ -57,6 +58,10 @@ class SettingsRepository(private val context: Context) {
 
     val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.GEMINI_API_KEY].orEmpty()
+    }
+
+    val audioWorkerUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.AUDIO_WORKER_URL] ?: DEFAULT_AUDIO_WORKER_URL
     }
 
     val subtitlesEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -124,6 +129,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGeminiApiKey(apiKey: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setAudioWorkerUrl(url: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUDIO_WORKER_URL] = url.trim().trimEnd('/')
         }
     }
 
@@ -199,5 +210,9 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.WATCHLIST_JSON] = json.encodeToString(current)
         }
+    }
+
+    companion object {
+        const val DEFAULT_AUDIO_WORKER_URL = "https://mythos-subtitle-worker.onrender.com"
     }
 }

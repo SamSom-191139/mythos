@@ -193,9 +193,9 @@ class SubtitleService {
         val wyzieDeferred = async(Dispatchers.IO) {
             if (wyzieApiKey.isBlank()) return@async emptyList()
             val url = if (mediaType == MediaType.TV) {
-                "https://sub.wyzie.ru/search?id=$tmdbId&season=$season&episode=$episode&language=ar&key=${wyzieApiKey.trim()}"
+                "https://sub.wyzie.io/search?id=$tmdbId&season=$season&episode=$episode&language=ar&key=${wyzieApiKey.trim()}"
             } else {
-                "https://sub.wyzie.ru/search?id=$tmdbId&language=ar&key=${wyzieApiKey.trim()}"
+                "https://sub.wyzie.io/search?id=$tmdbId&language=ar&key=${wyzieApiKey.trim()}"
             }
             val body = httpGet(url) ?: return@async emptyList()
             val entries = runCatching { json.decodeFromString<List<WyzieSubtitleEntry>>(body) }
@@ -297,7 +297,7 @@ class SubtitleService {
                 if (seasonPack.isNotEmpty()) return@async seasonPack
             }
 
-            val cleanName = title.replace(Regex("\\s+S\\d+E\\d+.*$"), "").trim()
+            val cleanName = title.replace(Regex("\\s+(?:S\\d+E\\d+.*|•.*)$"), "").trim()
             if (cleanName.isNotBlank()) {
                 val enc = java.net.URLEncoder.encode(cleanName, "UTF-8")
                 return@async querySubdl("$base&film_name=$enc")
@@ -319,7 +319,8 @@ class SubtitleService {
                     .addQueryParameter("languages", "ar")
                     .addQueryParameter("type", type)
                     .apply {
-                        if (queryByTitle) addQueryParameter("query", title.trim())
+                        val cleanTitle = title.replace(Regex("\\s+(?:S\\d+E\\d+.*|•.*)$"), "").trim()
+                        if (queryByTitle) addQueryParameter("query", cleanTitle)
                         else addQueryParameter("tmdb_id", tmdbId.toString())
                         if (mediaType == MediaType.TV) {
                             addQueryParameter("season_number", season.toString())
@@ -360,8 +361,33 @@ class SubtitleService {
             if (byTmdb.isNotEmpty() || title.isBlank()) byTmdb else search(queryByTitle = true)
         }
 
-        val combined = wyzieDeferred.await() + subdlDeferred.await() + osComDeferred.await() + openSubsDeferred.await()
-        combined.distinctBy { it.url }.sortedByDescending { it.isWebRelease }
+        val wyzieTop = wyzieDeferred.await().sortedByDescending { subtitleQualityScore(it) }.take(6)
+        val subdlTop = subdlDeferred.await().sortedByDescending { subtitleQualityScore(it) }.take(6)
+        val osComTop = osComDeferred.await().sortedByDescending { subtitleQualityScore(it) }.take(6)
+        val openSubsTop = openSubsDeferred.await().sortedByDescending { subtitleQualityScore(it) }.take(6)
+        val combined = subdlTop + osComTop + wyzieTop + openSubsTop
+        combined.distinctBy { it.url }.sortedByDescending { subtitleQualityScore(it) }
+    }
+
+    private fun subtitleQualityScore(opt: ArabicSubtitleOption): Int {
+        val low = opt.label.lowercase()
+        var score = 0
+        if (opt.isWebRelease || low.contains("web-dl") || low.contains("webdl") ||
+            low.contains("webrip") || low.contains("crunchyroll") || low.contains("netflix") ||
+            low.contains("nf") || low.contains("amzn") || low.contains("dsnp")
+        ) score += 50
+        if (low.contains("bluray") || low.contains("bdrip") || low.contains("1080p") || low.contains("720p")) score += 25
+        when {
+            opt.id.startsWith("oscom_") -> score += 15
+            opt.id.startsWith("subdl_") -> score += 12
+            opt.id.startsWith("wyzie_") -> score += 10
+            else -> score += 8
+        }
+        if (low.contains("cam") || low.contains("telesync") || low.contains("hdts") ||
+            low.contains("hdcam") || low.contains("screener") || Regex("\\bts\\b").containsMatchIn(low)
+        ) score -= 40
+        if (low.contains("machine") || low.contains("auto-trans")) score -= 20
+        return score
     }
 
     /**
@@ -373,12 +399,12 @@ class SubtitleService {
         episode: Int = 0,
         openSubtitlesApiKey: String = ""
     ): List<ArabicSubtitleOption> = coroutineScope {
-        options.take(10).map { opt ->
+        options.take(24).map { opt ->
             async(Dispatchers.IO) {
                 val cacheKey = "${opt.url}|$episode"
                 val cached = subtitleCache[cacheKey]
                 if (cached != null) return@async opt
-                val text = withTimeoutOrNull(4_500L) {
+                val text = withTimeoutOrNull(8_000L) {
                     val resolvedUrl = if (opt.url.startsWith("oscom:")) {
                         val fileId = opt.url.removePrefix("oscom:").toLongOrNull() ?: return@withTimeoutOrNull null
                         resolveOpenSubtitlesComLink(fileId, openSubtitlesApiKey) ?: return@withTimeoutOrNull null

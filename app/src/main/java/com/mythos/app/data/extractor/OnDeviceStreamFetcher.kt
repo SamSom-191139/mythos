@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,17 +56,49 @@ class OnDeviceStreamFetcher(context: Context) {
         val enabledIds = plugins.filter { it.enabled }.map { it.id.lowercase() }.toSet()
 
         val titleVariants = if (item.isAnime) {
-            withContext(Dispatchers.IO) { fetchAnimeTitleVariants(item.title) }
+            withTimeoutOrNull(3_500L) {
+                withContext(Dispatchers.IO) { fetchAnimeTitleVariants(item.title) }
+            } ?: listOf(item.title)
         } else {
             listOf(item.title)
         }
 
         val nativeTasks = buildList {
             if ("akwam" in enabledIds || enabledIds.isEmpty()) {
-                add(async(Dispatchers.IO) { fetchFromAkwamNative(item, titleVariants, season, episode) })
+                add(async(Dispatchers.IO) {
+                    withTimeoutOrNull(8_500L) {
+                        fetchFromAkwamNative(item, titleVariants, season, episode)
+                    }.orEmpty()
+                })
+                add(async(Dispatchers.IO) {
+                    withTimeoutOrNull(9_000L) {
+                        Re3arabiExtractors.fetchFromShahid4u(ua, item, titleVariants, season, episode)
+                    }.orEmpty()
+                })
+                if (item.isAnime) {
+                    add(async(Dispatchers.IO) {
+                        withTimeoutOrNull(9_000L) {
+                            Re3arabiExtractors.fetchFromAnimerco(ua, item, titleVariants, season, episode)
+                        }.orEmpty()
+                    })
+                    add(async(Dispatchers.IO) {
+                        withTimeoutOrNull(9_000L) {
+                            Re3arabiExtractors.fetchFromAnime4Up(ua, item, titleVariants, season, episode)
+                        }.orEmpty()
+                    })
+                    add(async(Dispatchers.IO) {
+                        withTimeoutOrNull(9_000L) {
+                            Re3arabiExtractors.fetchFromWitAnime(ua, item, titleVariants, season, episode)
+                        }.orEmpty()
+                    })
+                }
             }
             if ("vixsrc" in enabledIds || "cineby" in enabledIds || enabledIds.isEmpty()) {
-                add(async(Dispatchers.IO) { fetchFromVixSrcNative(item, season, episode) })
+                add(async(Dispatchers.IO) {
+                    withTimeoutOrNull(6_000L) {
+                        fetchFromVixSrcNative(item, season, episode)
+                    }.orEmpty()
+                })
                 add(async(Dispatchers.IO) { buildEmbedFallbackCandidates(item, season, episode) })
             }
         }
@@ -79,7 +112,11 @@ class OnDeviceStreamFetcher(context: Context) {
                 (it.category == targetCat || it.category == ProviderCategory.ALL)
         }
         val pluginTasks = customPlugins.map { plugin ->
-            async { jsRunner.runPlugin(plugin, item, season, episode) }
+            async {
+                withTimeoutOrNull(8_000L) {
+                    jsRunner.runPlugin(plugin, item, season, episode)
+                }.orEmpty()
+            }
         }
 
         val allResults = (nativeTasks.awaitAll() + pluginTasks.awaitAll())
@@ -181,7 +218,8 @@ class OnDeviceStreamFetcher(context: Context) {
                 val href = m.groupValues[1]
                 if (item.mediaType == MediaType.MOVIE && !href.contains("/movie/")) return@forEach
                 if (item.mediaType == MediaType.TV && !href.contains("/series/") && !href.contains("/shows/")) return@forEach
-                val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + href)
+                val slugOnly = href.replace(Regex("https?://[^/]+/(?:series|movie|shows)/\\d+/?"), " ")
+                val hay = (m.groupValues[2].replace(Regex("<[^>]+>"), " ") + " " + slugOnly)
                     .lowercase()
                     .replace(Regex("[:\\-–—/]"), " ")
                     .replace(Regex("\\s+"), " ")
@@ -194,7 +232,18 @@ class OnDeviceStreamFetcher(context: Context) {
                 if (item.mediaType == MediaType.TV && seasonHints.any { hay.contains(it) }) {
                     score += 25
                 }
-                if (score > bestScore) {
+                val itemYear = item.releaseYear.toIntOrNull()
+                if (itemYear != null) {
+                    val foundYears = Regex("\\b(19\\d{2}|20\\d{2})\\b").findAll(hay).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+                    if (foundYears.isNotEmpty()) {
+                        if (foundYears.any { kotlin.math.abs(it - itemYear) <= 1 }) {
+                            score += 40
+                        } else {
+                            score -= 80
+                        }
+                    }
+                }
+                if (score > bestScore && score >= 60) {
                     bestScore = score
                     bestHref = href
                 }
@@ -230,6 +279,16 @@ class OnDeviceStreamFetcher(context: Context) {
                     if (bestRareAll != null) best = bestRareAll
                 }
             }
+        }
+
+        if (best == null && cleanTitle.contains("naruto", ignoreCase = true) && cleanTitle.contains("shippuden", ignoreCase = true)) {
+            best = entryRegex.findAll(searchHtml).mapNotNull { m ->
+                val href = m.groupValues[1]
+                val titleText = m.groupValues[2].replace(Regex("<[^>]+>"), " ").trim()
+                if (href.contains("/series/") && titleText.contains("ناروتو") && !titleText.contains("boruto", ignoreCase = true)) {
+                    href to 80
+                } else null
+            }.firstOrNull()
         }
 
         val itemUrl = best?.first ?: return emptyList()
@@ -320,6 +379,8 @@ class OnDeviceStreamFetcher(context: Context) {
         val vidRockUrl = if (isTv) "https://vidrock.net/tv/${item.id}/$season/$episode" else "https://vidrock.net/movie/${item.id}"
         val vidSrcUrl = if (isTv) "https://vidsrc.sh/embed/tv/${item.id}/$season/$episode" else "https://vidsrc.sh/embed/movie/${item.id}"
         val vidLinkUrl = if (isTv) "https://vidlink.pro/tv/${item.id}/$season/$episode" else "https://vidlink.pro/movie/${item.id}"
+        val multiEmbedUrl = if (isTv) "https://multiembed.mov/?video_id=${item.id}&tmdb=1&s=$season&e=$episode" else "https://multiembed.mov/?video_id=${item.id}&tmdb=1"
+        val twoEmbedUrl = if (isTv) "https://www.2embed.cc/embedtv/${item.id}&s=$season&e=$episode" else "https://www.2embed.cc/embed/${item.id}"
         return listOf(
             StreamCandidate(
                 url = vidNestUrl,
@@ -350,11 +411,28 @@ class OnDeviceStreamFetcher(context: Context) {
                 label = "VidLink",
                 referer = "https://vidlink.pro/",
                 isDirectStream = false
+            ),
+            StreamCandidate(
+                url = multiEmbedUrl,
+                label = "MultiEmbed",
+                referer = "https://multiembed.mov/",
+                isDirectStream = false
+            ),
+            StreamCandidate(
+                url = twoEmbedUrl,
+                label = "2Embed",
+                referer = "https://www.2embed.cc/",
+                isDirectStream = false
             )
         )
     }
 
-    private fun String.includesWord(word: String): Boolean = contains(word)
+    private fun String.includesWord(word: String): Boolean {
+        if (word.length <= 3) {
+            return Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(this)
+        }
+        return contains(word)
+    }
 
     private fun httpGet(url: String, referer: String, origin: String = ""): String? {
         val safeUrl = encodeNonAsciiUrl(url)

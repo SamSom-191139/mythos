@@ -1,6 +1,9 @@
 package com.mythos.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,18 +43,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.mythos.app.R
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.ui.components.ApiKeyMissingBanner
+import com.mythos.app.ui.components.HomeSkeletonLoader
 import com.mythos.app.ui.components.MediaCard
+import com.mythos.app.ui.components.MediaGridSkeleton
 import com.mythos.app.ui.components.MythosSearchBar
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.DeepObsidian
 import com.mythos.app.ui.theme.ElectricViolet
+import com.mythos.app.ui.theme.OutlineSubtle
 import com.mythos.app.ui.theme.SoftCyan
+import com.mythos.app.ui.theme.StarGold
+import com.mythos.app.ui.theme.SurfaceGlass
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
 
@@ -80,17 +90,44 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "Mythos",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = TextPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = SurfaceGlass,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.45f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_logo),
+                            contentDescription = "Mythos",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                        )
+                    }
+                    Text(
+                        text = "Mythos",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = TextPrimary
+                    )
+                }
                 if (state.hasApiKey && !state.isLoading) {
-                    IconButton(onClick = onRetry) {
+                    Surface(
+                        color = SurfaceGlass,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, OutlineSubtle),
+                        modifier = Modifier.clickable(onClick = onRetry)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = TextSecondary
+                            tint = TextSecondary,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(20.dp)
                         )
                     }
                 }
@@ -117,12 +154,7 @@ fun HomeScreen(
         // Active Search Results
         if (state.searchQuery.isNotBlank()) {
             if (state.isSearching) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = ElectricViolet)
-                }
+                MediaGridSkeleton()
             } else if (state.searchResults.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -151,12 +183,7 @@ fun HomeScreen(
         }
 
         if (state.isLoading && state.trending.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = ElectricViolet)
-            }
+            HomeSkeletonLoader()
             return
         }
 
@@ -261,9 +288,10 @@ private fun SpotlightBanner(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(220.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(260.dp)
+            .clip(RoundedCornerShape(20.dp))
             .background(DarkSlate)
+            .border(1.dp, OutlineSubtle, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
     ) {
         if (item.backdropUrl != null) {
@@ -281,9 +309,9 @@ private fun SpotlightBanner(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.Transparent,
+                            DeepObsidian.copy(alpha = 0.1f),
                             DeepObsidian.copy(alpha = 0.55f),
-                            DeepObsidian.copy(alpha = 0.95f)
+                            DeepObsidian.copy(alpha = 0.96f)
                         )
                     )
                 )
@@ -292,7 +320,7 @@ private fun SpotlightBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(16.dp)
+                .padding(18.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -310,19 +338,28 @@ private fun SpotlightBanner(
                     )
                 }
                 if (item.rating > 0.0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = SoftCyan,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = item.formattedRating,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = SoftCyan
-                        )
+                    Surface(
+                        color = DeepObsidian.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(0.5.dp, OutlineSubtle)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                tint = StarGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = item.formattedRating,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary
+                            )
+                        }
                     }
                 }
                 if (item.releaseYear.isNotBlank()) {
@@ -334,7 +371,7 @@ private fun SpotlightBanner(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = item.title,
@@ -355,15 +392,19 @@ private fun SpotlightBanner(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Surface(
-                color = ElectricViolet,
-                shape = RoundedCornerShape(10.dp)
+                color = Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.background(
+                    com.mythos.app.ui.theme.MythosTokens.brandGradient,
+                    RoundedCornerShape(12.dp)
+                )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
@@ -371,7 +412,7 @@ private fun SpotlightBanner(
                         tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Watch Now",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -390,12 +431,24 @@ private fun MediaCarousel(
     onMediaClick: (MediaItem) -> Unit
 ) {
     Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 16.dp)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(ElectricViolet)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+        }
         Spacer(modifier = Modifier.height(10.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),

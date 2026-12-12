@@ -97,6 +97,7 @@ fun MediaDetailSheet(
     var seasonCount by remember(item.id) { mutableIntStateOf(1) }
     var season by remember(item.id) { mutableIntStateOf(1) }
     var episode by remember(item.id) { mutableIntStateOf(1) }
+    var synopsisExpanded by remember(item.id) { mutableStateOf(false) }
     var episodes by remember(item.id) { mutableStateOf<List<TmdbEpisodeDto>>(emptyList()) }
     var isLoadingEpisodes by remember(item.id) { mutableStateOf(false) }
 
@@ -203,14 +204,14 @@ fun MediaDetailSheet(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = SoftCyan,
+                                tint = com.mythos.app.ui.theme.StarGold,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = item.formattedRating,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = SoftCyan
+                                color = TextPrimary
                             )
                         }
                     }
@@ -222,6 +223,18 @@ fun MediaDetailSheet(
                             text = if (item.isAnime) "ANIME" else item.mediaType.name,
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                    Surface(
+                        color = ElectricViolet.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(0.5.dp, ElectricViolet.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "Arabic + AI Synced",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SoftCyan,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
@@ -251,8 +264,20 @@ fun MediaDetailSheet(
                     Text(
                         text = item.overview,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (item.overview.length > 130) {
+                        Text(
+                            text = if (synopsisExpanded) "Show less" else "Read more",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = SoftCyan,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clickable { synopsisExpanded = !synopsisExpanded }
+                        )
+                    }
                 }
 
                 // Real Season & Episode List for TV / Anime
@@ -378,13 +403,18 @@ fun MediaDetailSheet(
                         isResolvingAutoPlay = true
                         noStreamsFound = false
                         scope.launch {
-                            val candidates = streamFetcher.fetchCandidates(
-                                item = item,
-                                season = season,
-                                episode = episode,
-                                plugins = plugins
-                            )
-                            isResolvingAutoPlay = false
+                            val candidates = try {
+                                streamFetcher.fetchCandidates(
+                                    item = item,
+                                    season = season,
+                                    episode = episode,
+                                    plugins = plugins
+                                )
+                            } catch (_: Exception) {
+                                emptyList()
+                            } finally {
+                                isResolvingAutoPlay = false
+                            }
                             if (candidates.isEmpty()) {
                                 noStreamsFound = true
                                 foundCandidates = emptyList()

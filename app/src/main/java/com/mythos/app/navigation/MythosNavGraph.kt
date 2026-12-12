@@ -1,13 +1,18 @@
 package com.mythos.app.navigation
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -24,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -38,6 +44,7 @@ import com.mythos.app.data.extractor.OnDeviceStreamFetcher
 import com.mythos.app.data.extractor.StreamCandidate
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.data.model.MediaType
+import com.mythos.app.ui.components.MythosSplashOverlay
 import com.mythos.app.ui.detail.MediaDetailSheet
 import com.mythos.app.ui.explore.ExploreScreen
 import com.mythos.app.ui.home.HomeScreen
@@ -48,6 +55,9 @@ import com.mythos.app.ui.settings.SettingsScreen
 import com.mythos.app.ui.theme.DarkSlate
 import com.mythos.app.ui.theme.DeepObsidian
 import com.mythos.app.ui.theme.ElectricViolet
+import com.mythos.app.ui.theme.ElectricVioletGlow
+import com.mythos.app.ui.theme.OutlineSubtle
+import com.mythos.app.ui.theme.SurfaceGlass
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
 import com.mythos.app.ui.watchlist.WatchlistScreen
@@ -100,6 +110,9 @@ fun MythosNavGraph(
     val subdlApiKey by settingsRepository.subdlApiKeyFlow.collectAsState(initial = "")
     val openSubtitlesApiKey by settingsRepository.openSubtitlesApiKeyFlow.collectAsState(initial = "")
     val geminiApiKey by settingsRepository.geminiApiKeyFlow.collectAsState(initial = "")
+    val audioWorkerUrl by settingsRepository.audioWorkerUrlFlow.collectAsState(
+        initial = SettingsRepository.DEFAULT_AUDIO_WORKER_URL
+    )
     val subtitlesEnabled by settingsRepository.subtitlesEnabledFlow.collectAsState(initial = true)
     val defaultLanguage by settingsRepository.defaultLanguageFlow.collectAsState(initial = "en")
     val plugins by settingsRepository.pluginsFlow.collectAsState(initial = emptyList())
@@ -119,6 +132,7 @@ fun MythosNavGraph(
     var pendingSeason by remember { mutableIntStateOf(1) }
     var pendingEpisode by remember { mutableIntStateOf(1) }
     var pendingEmbeddedSubUrl by remember { mutableStateOf("") }
+    var showSplash by remember { mutableStateOf(true) }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -126,35 +140,42 @@ fun MythosNavGraph(
         !currentRoute.startsWith("resolver") &&
         currentRoute != "player"
 
+    Box {
     Scaffold(
         containerColor = DeepObsidian,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(containerColor = DarkSlate) {
-                    val currentDest = navBackStackEntry?.destination
-                    BOTTOM_TABS.forEach { tab ->
-                        val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                Column {
+                    HorizontalDivider(thickness = 0.75.dp, color = OutlineSubtle)
+                    NavigationBar(
+                        containerColor = SurfaceGlass,
+                        tonalElevation = 0.dp
+                    ) {
+                        val currentDest = navBackStackEntry?.destination
+                        BOTTOM_TABS.forEach { tab ->
+                            val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = TextPrimary,
-                                selectedTextColor = TextPrimary,
-                                indicatorColor = ElectricViolet,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary
+                                },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = ElectricVioletGlow,
+                                    selectedTextColor = TextPrimary,
+                                    indicatorColor = ElectricViolet.copy(alpha = 0.22f),
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -202,6 +223,7 @@ fun MythosNavGraph(
                     subdlApiKey = subdlApiKey,
                     openSubtitlesApiKey = openSubtitlesApiKey,
                     geminiApiKey = geminiApiKey,
+                    audioWorkerUrl = audioWorkerUrl,
                     subtitlesEnabled = subtitlesEnabled,
                     onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     defaultLanguage = defaultLanguage,
@@ -211,6 +233,7 @@ fun MythosNavGraph(
                     onSaveSubdlApiKey = { key -> scope.launch { settingsRepository.setSubdlApiKey(key) } },
                     onSaveOpenSubtitlesApiKey = { key -> scope.launch { settingsRepository.setOpenSubtitlesApiKey(key) } },
                     onSaveGeminiApiKey = { key -> scope.launch { settingsRepository.setGeminiApiKey(key) } },
+                    onSaveAudioWorkerUrl = { url -> scope.launch { settingsRepository.setAudioWorkerUrl(url) } },
                     onSelectDefaultLanguage = { lang ->
                         scope.launch { settingsRepository.setDefaultLanguage(lang) }
                     },
@@ -267,6 +290,7 @@ fun MythosNavGraph(
                     subdlApiKey = subdlApiKey,
                     openSubtitlesApiKey = openSubtitlesApiKey,
                     geminiApiKey = geminiApiKey,
+                    audioWorkerUrl = audioWorkerUrl,
                     subtitlesEnabled = subtitlesEnabled,
                     onSubtitleEnabledChange = { enabled -> scope.launch { settingsRepository.setSubtitlesEnabled(enabled) } },
                     availableCandidates = allSessionCandidates,
@@ -360,5 +384,11 @@ fun MythosNavGraph(
                 }
             }
         )
+    }
+
+    MythosSplashOverlay(
+        visible = showSplash,
+        onFinished = { showSplash = false }
+    )
     }
 }

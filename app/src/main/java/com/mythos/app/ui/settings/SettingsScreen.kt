@@ -1,5 +1,6 @@
 package com.mythos.app.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ fun SettingsScreen(
     subdlApiKey: String,
     openSubtitlesApiKey: String,
     geminiApiKey: String,
+    audioWorkerUrl: String = "",
     subtitlesEnabled: Boolean,
     onSubtitleEnabledChange: (Boolean) -> Unit,
     defaultLanguage: String,
@@ -76,6 +78,7 @@ fun SettingsScreen(
     onSaveSubdlApiKey: (String) -> Unit,
     onSaveOpenSubtitlesApiKey: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
+    onSaveAudioWorkerUrl: (String) -> Unit = {},
     onSelectDefaultLanguage: (String) -> Unit,
     onUpsertPlugin: (MythosPlugin) -> Unit,
     onUpsertPlugins: (List<MythosPlugin>) -> Unit,
@@ -114,7 +117,8 @@ fun SettingsScreen(
         item {
             Surface(
                 color = DarkSlate,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, OutlineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -188,7 +192,8 @@ fun SettingsScreen(
         item {
             Surface(
                 color = DarkSlate,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, OutlineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -210,6 +215,7 @@ fun SettingsScreen(
                     SubtitleApiKeyEntry("SubDL", subdlApiKey, onSaveSubdlApiKey)
                     SubtitleApiKeyEntry("OpenSubtitles.com", openSubtitlesApiKey, onSaveOpenSubtitlesApiKey)
                     SubtitleApiKeyEntry("Gemini AI (EN→AR Translator)", geminiApiKey, onSaveGeminiApiKey)
+                    SubtitleApiKeyEntry("Audio Subtitle Worker URL", audioWorkerUrl, onSaveAudioWorkerUrl, isUrlField = true)
                 }
             }
         }
@@ -218,7 +224,8 @@ fun SettingsScreen(
         item {
             Surface(
                 color = DarkSlate,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, OutlineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -263,7 +270,8 @@ fun SettingsScreen(
         item {
             Surface(
                 color = DarkSlate,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, OutlineSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -438,7 +446,8 @@ fun SettingsScreen(
 private fun SubtitleApiKeyEntry(
     provider: String,
     savedKey: String,
-    onSave: (String) -> Unit
+    onSave: (String) -> Unit,
+    isUrlField: Boolean = false
 ) {
     var keyInput by remember(provider, savedKey) { mutableStateOf(savedKey) }
     var savedNotice by remember { mutableStateOf(false) }
@@ -447,8 +456,8 @@ private fun SubtitleApiKeyEntry(
         value = keyInput,
         onValueChange = { keyInput = it; savedNotice = false },
         singleLine = true,
-        label = { Text("$provider API Key") },
-        visualTransformation = PasswordVisualTransformation(),
+        label = { Text(if (isUrlField) provider else "$provider API Key") },
+        visualTransformation = if (isUrlField) VisualTransformation.None else PasswordVisualTransformation(),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = ElectricViolet,
             unfocusedBorderColor = OutlineSubtle,
@@ -463,7 +472,12 @@ private fun SubtitleApiKeyEntry(
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
-            text = if (savedNotice) "$provider key saved" else "Optional • used for Arabic subtitle search",
+            text = when {
+                savedNotice && isUrlField -> "Worker URL saved"
+                savedNotice -> "$provider key saved"
+                isUrlField -> "Optional • e.g. http://192.168.1.50:8765"
+                else -> "Optional • used for Arabic subtitle search"
+            },
             style = MaterialTheme.typography.labelMedium,
             color = if (savedNotice) SoftCyan else TextSecondary
         )

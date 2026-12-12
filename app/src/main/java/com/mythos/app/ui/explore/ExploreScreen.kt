@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +31,7 @@ import com.mythos.app.data.ProviderConfig
 import com.mythos.app.data.model.MediaItem
 import com.mythos.app.ui.components.ApiKeyMissingBanner
 import com.mythos.app.ui.components.MediaCard
+import com.mythos.app.ui.components.MediaGridSkeleton
 import com.mythos.app.ui.components.MythosSearchBar
 import com.mythos.app.ui.home.ExploreCategory
 import com.mythos.app.ui.home.ExploreUiState
@@ -38,6 +40,7 @@ import com.mythos.app.ui.theme.DeepObsidian
 import com.mythos.app.ui.theme.ElectricViolet
 import com.mythos.app.ui.theme.OutlineSubtle
 import com.mythos.app.ui.theme.SoftCyan
+import com.mythos.app.ui.theme.SurfaceGlass
 import com.mythos.app.ui.theme.TextPrimary
 import com.mythos.app.ui.theme.TextSecondary
 
@@ -99,8 +102,9 @@ fun ExploreScreen(
                         selected = selected,
                         onClick = { onCategorySelected(category) },
                         label = { Text(category.label) },
+                        shape = RoundedCornerShape(12.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = DarkSlate,
+                            containerColor = SurfaceGlass,
                             labelColor = TextSecondary,
                             selectedContainerColor = ElectricViolet,
                             selectedLabelColor = TextPrimary
@@ -150,12 +154,7 @@ fun ExploreScreen(
 
         when {
             loading && activeList.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = ElectricViolet)
-                }
+                MediaGridSkeleton()
             }
 
             state.errorMessage != null && activeList.isEmpty() && state.searchQuery.isBlank() -> {

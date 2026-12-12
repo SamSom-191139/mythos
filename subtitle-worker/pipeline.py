@@ -112,26 +112,14 @@ def _extract_hls_via_httpx_pipe(
         playlist_text = resp.text
         base_url = str(resp.url)
 
-        # Handle master playlist -> prefer dedicated TYPE=AUDIO playlist if present, else first variant
-        if "#EXT-X-STREAM-INF" in playlist_text or "#EXT-X-MEDIA:" in playlist_text:
-            audio_uri = None
+        # Handle master playlist -> pick first variant
+        if "#EXT-X-STREAM-INF" in playlist_text:
+            variant_url = None
             for line in playlist_text.splitlines():
                 s = line.strip()
-                if s.startswith("#EXT-X-MEDIA:") and "TYPE=AUDIO" in s and 'URI="' in s:
-                    candidate = s.split('URI="', 1)[1].split('"', 1)[0]
-                    if "DEFAULT=YES" in s:
-                        audio_uri = urljoin(base_url, candidate)
-                        break
-                    if audio_uri is None:
-                        audio_uri = urljoin(base_url, candidate)
-
-            variant_url = audio_uri
-            if not variant_url:
-                for line in playlist_text.splitlines():
-                    s = line.strip()
-                    if s and not s.startswith("#"):
-                        variant_url = urljoin(base_url, s)
-                        break
+                if s and not s.startswith("#"):
+                    variant_url = urljoin(base_url, s)
+                    break
             if not variant_url:
                 return "Empty master playlist"
             resp = client.get(variant_url)
@@ -139,9 +127,6 @@ def _extract_hls_via_httpx_pipe(
                 return f"HTTP {resp.status_code} fetching variant playlist"
             playlist_text = resp.text
             base_url = str(resp.url)
-
-        if "#EXT-X-KEY:" in playlist_text and "METHOD=NONE" not in playlist_text:
-            return "HLS segments are encrypted (#EXT-X-KEY)"
 
         # Handle fMP4 init segment if present
         init_url = None
@@ -190,8 +175,7 @@ def _extract_hls_via_httpx_pipe(
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     tmp_ts.unlink(missing_ok=True)
     if proc.returncode != 0 or not out_wav.exists() or out_wav.stat().st_size == 0:
-        lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
-        return (lines[-1] if lines else "") or "ffmpeg failed on downloaded TS"
+        return proc.stderr.strip()[-300:] or "ffmpeg failed on downloaded TS"
     return None
 
 
